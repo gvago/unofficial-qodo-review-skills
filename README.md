@@ -82,6 +82,8 @@ fixed demo driver with expected findings) live in
 
 These run in your coding agent (Claude Code, Qodo Command) as tasks, not in the review pipeline:
 
+**Beta: [finetune-qodo-review](skills/finetune-qodo-review/SKILL.md).** Investigates false positives, missed defects, dismissal reasons and repo-specific expectations; produces a targeted steering skill or other supported correction, with optional pointer-only REVIEW.md. Guides approved setup and baseline/treatment validation. Interview and artifact-generation tests passed; this version's complete setup-to-Qodo-review workflow remains unverified. See its [beta guide](skills/finetune-qodo-review/README.md).
+
 | Skill | Purpose |
 |-------|---------|
 | [`guideline-distiller`](skills/guideline-distiller/SKILL.md) | Turns a prose style guide or team-conventions doc into atomic, enforceable review rules (one detectable violation per rule), flags conflicting/identical/overlapping rules, and quarantines aspirational prose for human review. |
