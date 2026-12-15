@@ -17,9 +17,16 @@ ranked list of changes, the estimated saving of each, and where to make it.
 ## Boundaries
 
 - Read-only. Never change portal configuration, and never call any non-GET endpoint.
-- Never print, log or save the API key. Pass it only through `QODO_API_KEY`.
-- Exports hold PR URLs, repository names and people's emails. Keep them on the
-  user's machine, and don't paste rows into chats or tickets unless the user asks.
+- Never ask for the API key, and never print, log, save or type it into a command or
+  the chat. The user sets `QODO_API_KEY` beforehand, from a secret manager or a
+  protected environment; the scripts read it from there.
+- The key only goes to an https host under `qodo.ai`. The fetch script refuses any
+  other `QODO_API_BASE`, doesn't follow redirects, and never sends the key to a host
+  named in an error response.
+- Exports hold PR URLs, repository names and people's emails. They are written
+  owner-only. Keep them on the user's machine, don't read `reviews.*` or
+  `analytics.json` into your context, and don't paste rows into chats or tickets
+  unless the user asks.
 - Savings are estimates from past usage. Say so, and say they overlap.
 
 ## Prerequisites
@@ -27,9 +34,12 @@ ranked list of changes, the estimated saving of each, and where to make it.
 - Python 3.9+ (stdlib only, nothing to install).
 - A Qodo API key belonging to the account's **billing owner**. The usage breakdown
   refuses other users, and the per-person split also allows the org owner.
-- On a single-tenant deployment, the API host is the portal host with `app.` replaced
-  by `qodo-platform.` (`app.acme.st.qodo.ai` → `https://qodo-platform.acme.st.qodo.ai`).
-  The fetch script also follows the redirect the default host returns for a tenant's key.
+- `QODO_API_KEY` already set in the environment by the user.
+- On a single-tenant deployment, also set `QODO_API_BASE` to the portal host with `app.`
+  replaced by `qodo-platform.` (`app.acme.st.qodo.ai` → `https://qodo-platform.acme.st.qodo.ai`).
+  If the key belongs to a tenant and `QODO_API_BASE` isn't set, the fetch script stops
+  and names the tenant host; confirm with the user that it's their tenant before
+  they set it.
 - Optional: the contract's price per credit, to show dollars.
 
 ## Workflow
@@ -40,31 +50,44 @@ ranked list of changes, the estimated saving of each, and where to make it.
    tomorrow (the end date is exclusive). At most 366 days.
 2. **Export:**
    ```bash
-   QODO_API_KEY=... [QODO_API_BASE=https://qodo-platform.<tenant>.st.qodo.ai] \
-     python3 <skill-dir>/scripts/fetch_usage.py --start YYYY-MM-DD --end YYYY-MM-DD --out ./qodo-usage
+   python3 <skill-dir>/scripts/fetch_usage.py --start YYYY-MM-DD --end YYYY-MM-DD --out ./qodo-usage
    ```
-   This writes `meta.json`, `balance.json`, `analytics.json`, `reviews.json` and
-   `reviews.csv`. If it stops with an HTTP 401 or 403, the key's user isn't the billing
-   owner: say so and stop. Don't retry with other credentials.
+   The script reads `QODO_API_KEY` (and `QODO_API_BASE` if set) from the environment.
+   It writes `balance.json`, `analytics.json`, `recent.json`, `reviews.json`,
+   `reviews.csv` and, last, `meta.json`. If the server truncates a period even in
+   small slices, it stops without writing; suggest a shorter range. If it stops:
+   - **HTTP 401:** the key was rejected. Ask the user to check that it's current,
+     copied whole, and for this host.
+   - **HTTP 403:** the key works but the server refused the data; the usage breakdown
+     is limited to the billing owner. Tell the user that, without guessing further.
+   - Don't retry with other credentials.
 3. **Analyze:**
    ```bash
    python3 <skill-dir>/scripts/analyze_usage.py --in ./qodo-usage [--usd-per-credit 0.0098]
    ```
-   This writes `report.md` (for people) and `insights.json` (for you).
-4. **Explain.** Read `insights.json` and `references/levers.md`, then give the user:
-   - **The headline:** monthly spend, the trend in `weekly_pr_review_credits`, and the
-     runway (`runway.days_left_at_recent_rate`). Lead with the runway if it ends before
-     `runway.cycle_end`.
+   This refuses an export whose files don't match its `meta.json` (an interrupted or
+   mixed run), and writes `report.md` (for people) and `insights.json` (for you).
+4. **Explain.** Read only `insights.json` and `references/levers.md`, then give the user:
+   - **The headline:** monthly spend, the trend in `weekly_pr_review_credits`, the
+     balance, and the runway (`runway.days_left_at_recent_rate`, from all credit use in
+     `runway.recent_sample`). A runway of 0 means the pool is used up: lead with that.
+     Also lead with the runway if it ends before `runway.cycle_end`. When it is null,
+     give the balance and `runway.runway_unavailable_reason`.
    - **The top 3 to 5 recommendations by saving.** For each: the repository, the setting
      to change (from `levers.md`), the estimated monthly saving, and the trade-off.
+     A null saving means the data can't price it: say "unknown", don't guess.
      Group one repo's recommendations together.
    - **Outlier PRs** (`outlier_prs`) when they hold a large share of credits
      (`outlier_pr_credit_share`): name the top few as examples of review loops.
    - **What the data can't tell:** whether a repo's findings are valuable, and who
      authored a PR when `person_attribution_share` is low.
 5. **Don't recommend turning a repo off on the numbers alone.** `fast_or_auto_review_off`
-   means "cheap, high-volume, little Deep review". Suggest Fast mode first, and suggest
-   automatic review off only after the repo's owners confirm nobody relies on its reviews.
+   means "cheap, high-volume, little Deep review". Suggest Fast mode first only when
+   `fast_mode_monthly_credit_change` is negative (a saving). If the repo is
+   `already_fast`, or Fast would cost more, say so. Suggest automatic review off only
+   after the repo's owners confirm nobody relies on its reviews, and present
+   `monthly_credits_if_off` as an upper bound: reviews people then request by hand
+   still cost credits.
 
 ## Tuning
 
@@ -76,4 +99,5 @@ shape differs, for example a monorepo with one repository holding all the spend.
 
 ```bash
 python3 <skill-dir>/scripts/analyze_usage.py --selftest
+python3 <skill-dir>/scripts/fetch_usage.py --selftest
 ```

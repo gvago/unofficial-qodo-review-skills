@@ -28,29 +28,37 @@ Auto mode lets Qodo pick Fast, Balanced or Deep per PR, and skip trivial ones.
 ## `cut_re_review_loops`
 
 Re-reviews come from two places, and the analyzer reports which one dominates
-(`auto_triggered_share`):
+(`auto_triggered_share`). The settings below are on the **Workflow** tab of the
+portal's configuration.
 
-- **Mostly automatic:** the **Automatic code review** trigger is probably set to re-run
-  on every push (`automatic_code_review = per_commit`). Set it to run when the PR is
-  published (`published`) and request a re-review on demand (`/review`) when the
-  author is ready.
+- **Mostly automatic:** **Review every push** is probably on (it is by default). It
+  re-runs the review on every new commit, whatever the **Code review trigger** says.
+  Turn **Review every push** off, keep the trigger on **Published PRs**, and request a
+  re-review on demand with `/agentic_review` when the author is ready. Changing only
+  the trigger does not stop per-push reviews.
 - **Mostly requested:** people or coding agents request a review after every fix. Ask
   agents to batch all fixes from one review round, then request one re-review. A coding
   agent can also cap review requests per PR (for example, at most 2 re-reviews before a
   human looks).
 - Keep **follow-up reviews focus only on new changes** on (`enable_incremental_review`,
   the default). It keeps each re-review smaller.
-- **Draft PRs:** if the trigger includes drafts (`draft_and_published`), every draft push
-  is reviewed and the review runs again when the PR is marked ready. Use `published`
-  unless drafts really need feedback.
+- **Draft PRs:** **Draft and published PRs** reviews a PR when it is first opened as a
+  draft and again when it is published. Use **Published PRs** unless drafts really need
+  feedback. With **Review every push** on, draft pushes are reviewed too.
 
 ## `fast_or_auto_review_off`
 
-- **Setting:** for that repository, set Review mode to **Fast**, or set **Automatic
-  code review** to **Disabled** and request reviews on demand.
+- **Setting:** for that repository, set **Review effort mode** to **Fast**, or set the
+  **Code review trigger** to **Manual only** and request reviews on demand with
+  `/agentic_review`.
+- Fast only saves when the repo isn't already mostly Fast (`already_fast`) and the
+  estimate (`fast_mode_monthly_credit_change`) is negative. A positive value means
+  Fast would cost more.
+- Turning automatic review off saves at most `monthly_credits_if_off`, the repo's
+  automatic runs. Reviews people then request by hand still cost credits.
 - These repos usually hold config, manifests, or bot-generated changes. Confirm with
   the repo's owners that nobody relies on their reviews before turning automatic review
-  off. Fast mode is the safe default.
+  off.
 
 ## Outlier PRs
 
