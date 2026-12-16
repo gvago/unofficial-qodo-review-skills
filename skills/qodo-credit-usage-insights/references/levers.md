@@ -1,8 +1,13 @@
-# Cost levers: recommendation → portal setting
+# Cost levers: recommendation → workflow and portal changes
 
-Every recommendation the analyzer emits maps to a setting in the Qodo portal's
-**Configuration** page. Each one can be set for the whole workspace or overridden for a
-single repository. Change a repository's setting when only that repo is flagged.
+Every recommendation the analyzer emits maps to workflow practices, review prompts, or
+settings in the Qodo portal's **Configuration** page. Portal settings can be set for the
+whole workspace or overridden for a single repository. Change a repository's setting when
+only that repo is flagged.
+
+The goal is to cut wasted spend without hampering review quality. Prefer fixing push
+hygiene, PR context, and effort-selection prompts over blunt caps or turning off review
+coverage.
 
 Names in the billing data differ from the names in the portal:
 
@@ -15,35 +20,53 @@ Names in the billing data differ from the names in the portal:
 
 Auto mode lets Qodo pick Fast, Balanced or Deep per PR, and skip trivial ones.
 
-## `cap_depth_at_balanced`
+## `tune_effort_selection`
 
-- **Setting:** Review mode → keep **Auto**, and set the effort range's upper bound to
-  **Balanced** (config key `review_effort_range`, upper = `balanced`). Auto keeps
-  skipping trivial PRs and picking Fast for small ones. It just never escalates to Deep.
-- Choosing fixed **Balanced** instead also works, but it turns off Fast and Skip for that
-  repo, which can cost more on small PRs.
-- **Trade-off:** Deep reviews look further across the codebase. Keep Deep on repos where
-  its findings are relied on, such as security-sensitive or core services.
+- **First choice (keep quality):** Keep Review mode on **Auto**. Qodo knows how to pick
+  the effort level per PR, and you can refine when it escalates to Deep using the
+  effort-selection prompt and repository instructions. Inspect recent Deep PRs on this
+  repo to see why Auto escalated (for example, noisy diffs, generated files, or broad
+  instructions) and tighten the guidance so Deep runs on genuinely risky or complex
+  changes rather than routine ones.
+- **Estimated saving:** The number reported by the analyzer is an **upper bound**,
+  calculated as if every Deep run dropped to Balanced. Prompt refinement will save a
+  fraction of that while preserving Deep where it matters.
+- **Fallback only (low-risk repos):** Only if the repo's owners confirm they do not rely
+  on Deep findings, set **Auto** with the effort range's upper bound at **Balanced**
+  (`review_effort_range`, upper = `balanced`). Auto keeps skipping trivial PRs and
+  picking Fast for small ones. Avoid fixed **Balanced**, which turns off Fast and Skip
+  and can cost more on small PRs.
+- **Trade-off:** Hard-capping depth removes Deep's deeper cross-codebase analysis. Keep
+  Deep available on security-sensitive and core services.
 
 ## `cut_re_review_loops`
 
 Re-reviews come from two places, and the analyzer reports which one dominates
-(`auto_triggered_share`). The settings below are on the **Workflow** tab of the
-portal's configuration.
+(`auto_triggered_share`). Do **not** recommend turning **Review every push** off: turning
+it off risks letting follow-up commits slip through unreviewed. Fix what causes repeated
+pushes instead.
 
-- **Mostly automatic:** **Review every push** is probably on (it is by default). It
-  re-runs the review on every new commit, whatever the **Code review trigger** says.
-  Turn **Review every push** off, keep the trigger on **Published PRs**, and request a
-  re-review on demand with `/agentic_review` when the author is ready. Changing only
-  the trigger does not stop per-push reviews.
-- **Mostly requested:** people or coding agents request a review after every fix. Ask
-  agents to batch all fixes from one review round, then request one re-review. A coding
-  agent can also cap review requests per PR (for example, at most 2 re-reviews before a
-  human looks).
-- Keep **follow-up reviews focus only on new changes** on (`enable_incremental_review`,
-  the default). It keeps each re-review smaller.
-- **Draft PRs:** **Draft and published PRs** reviews a PR when it is first opened as a
-  draft and again when it is published. Use **Published PRs** unless drafts really need
+- **Fix push hygiene (especially for coding agents):** When `auto_triggered_share` is
+  high, the usual culprit is coding agents (or contributors) pushing commit-by-commit
+  during fix loops. Update agent instructions and team habits to:
+  - Batch all fixes from a review round into one push once fixes are complete, rather
+    than pushing after each finding.
+  - Verify and, when helpful, run a local review of those fixes before pushing so
+    incomplete changes don't trigger extra PR review cycles, CI wait time, and reviewer
+    notifications.
+  - Cap automated agent fix loops per PR (for example, at most 2 review rounds before a
+    human looks).
+- **Give full PR context on the first push:** Include the **ticket link**, spec/intent,
+  and for multi-repo work the cross-repo intent plus related PRs and branches in other
+  repos. Missing context drives false positives and extra re-review rounds.
+- **Mostly requested:** When people or coding agents invoke `/agentic_review` after every
+  small edit, apply the same batching rule: finish all fixes from the round, then request
+  one re-review.
+- **Check incremental follow-up reviews (Workflow tab):** Confirm **follow-up reviews
+  focus only on new changes** (`enable_incremental_review`) is still on. It is on by
+  default, but if someone turned it off, every follow-up push re-reviews the whole PR.
+- **Draft PRs (Workflow tab):** **Draft and published PRs** reviews a PR when opened as a
+  draft and again when published. Use **Published PRs** unless drafts really need
   feedback. With **Review every push** on, draft pushes are reviewed too.
 
 ## `fast_or_auto_review_off`
@@ -64,4 +87,4 @@ portal's configuration.
 
 PRs with 10 or more reviews are almost always agent fix loops or long-lived branches.
 Open the top few and check what kept triggering reviews. The fix is usually one of the
-`cut_re_review_loops` levers above.
+`cut_re_review_loops` steps above.

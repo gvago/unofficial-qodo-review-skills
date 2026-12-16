@@ -23,7 +23,7 @@ from fetch_usage import EXPORT_FILES, ExportError, private_dir, sha256, tenant_b
 
 # Thresholds. Tune per customer; the report prints the ones used.
 MIN_REPO_SHARE = 0.01        # ignore repos under 1% of PR-review credits
-DEEP_SHARE = 0.35            # cap at Balanced when Deep is >= 35% of a repo's credits
+DEEP_SHARE = 0.35            # flag high Deep share when Deep is >= 35% of a repo's credits
 RE_REVIEW_SHARE = 0.50       # re-review loops when re-reviews are >= 50% of a repo's credits...
 RE_REVIEWS_PER_PR = 2.5      # ...and PRs average >= 2.5 reviews
 RE_REVIEW_CAP = 2            # savings estimate: re-reviews beyond this many per PR
@@ -150,9 +150,11 @@ def analyze(meta, balance, analytics, reviews, recent=None):
         if deep >= DEEP_SHARE:
             saving = None if std_avg is None else \
                 r["mode_reviews"]["extended"] * max(avg(r["mode_credits"]["extended"], r["mode_reviews"]["extended"]) - std_avg, 0)
-            recs.append({"repository": name, "action": "cap_depth_at_balanced", "monthly_credits_saved": per_month(saving, months),
+            recs.append({"repository": name, "action": "tune_effort_selection", "monthly_credits_saved": per_month(saving, months),
                          "why": f"Deep reviews are {deep:.0%} of this repo's credits ({r['mode_reviews']['extended']} runs)."
-                                + ("" if std_avg is not None else " No Balanced reviews were seen to price the change, so the saving is unknown.")})
+                                + (" Upper-bound saving if every Deep run ran at Balanced; refine effort-selection guidance first."
+                                   if std_avg is not None else
+                                   " No Balanced reviews were seen to price the change, so the upper-bound saving is unknown.")})
         if row["re_review_credit_share"] >= RE_REVIEW_SHARE and row["reviews_per_pr"] >= RE_REVIEWS_PER_PR:
             auto = row["re_reviews_auto_triggered"] or 0
             recs.append({"repository": name, "action": "cut_re_review_loops", "monthly_credits_saved": round(re_review_excess(r["prs"]) / months),
@@ -233,7 +235,7 @@ def analyze(meta, balance, analytics, reviews, recent=None):
 
 
 ACTION_TEXT = {
-    "cap_depth_at_balanced": "Cap review depth at Balanced",
+    "tune_effort_selection": "Tune Deep effort selection",
     "cut_re_review_loops": "Cut re-review loops",
     "fast_or_auto_review_off": "Fast mode, or automatic review off",
 }
@@ -356,7 +358,7 @@ def selftest():
     balance = {"credits": {"current": 30000, "maximum": 100000}}
     ins = analyze(meta, balance, analytics, reviews, recent)
     acts = {(r["repository"], r["action"]) for r in ins["recommendations"]}
-    assert ("o/heavy", "cap_depth_at_balanced") in acts, acts
+    assert ("o/heavy", "tune_effort_selection") in acts, acts
     assert ("o/heavy", "cut_re_review_loops") in acts, acts
     assert ("o/config", "fast_or_auto_review_off") in acts, acts
     assert not any(r == "o/mid" for r, _ in acts), acts
@@ -369,7 +371,7 @@ def selftest():
     assert ins["totals"]["local_review_credits"] == 50
     assert "persons" not in ins and "a@b.c" not in json.dumps(ins) and ins["person_attribution_share"] == 0.1
     text = report(ins, 0.01)
-    assert "Cap review depth" in text and "unknown" in text and "less any reviews people then request" in text
+    assert "Tune Deep effort selection" in text and "unknown" in text and "less any reviews people then request" in text
     # Unknown savings sort last.
     assert ins["recommendations"][-1]["monthly_credits_saved"] is None
 
@@ -401,7 +403,7 @@ def selftest():
     unseen = [run("o/deep", pr, "initial", "extended", 400, 2) for pr in range(30)]
     unseen += [run("o/bots", pr, "initial", "extended" if pr < 3 else "lite", 10, 2) for pr in range(40)]
     u = analyze(meta, balance, analytics, unseen, recent)
-    cap = next(r for r in u["recommendations"] if r["action"] == "cap_depth_at_balanced")
+    cap = next(r for r in u["recommendations"] if r["action"] == "tune_effort_selection")
     assert cap["monthly_credits_saved"] is None, cap
     # Fast that would cost more shows the increase and isn't ranked as a saving.
     pricey = [run("o/cheap", pr, "initial", "standard", 10, 2) for pr in range(40)]
