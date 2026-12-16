@@ -1,11 +1,11 @@
 ---
 name: qodo-credit-usage-insights
-description: Use when a Qodo admin asks where their review credits go, why usage spiked, how long their credits will last, or how to cut Qodo spend. Exports the workspace's credit usage through the portal's billing API, then ranks per-repository recommendations (cap review depth, cut re-review loops, Fast mode or automatic review off), each with an estimated monthly saving and the exact portal setting to change. Read-only.
+description: Use when a Qodo admin asks where their review credits go, why usage spiked, how long their credits will last, or how to cut Qodo spend without hurting review quality. Exports the workspace's credit usage through the portal's billing API, then ranks per-repository recommendations (tune Deep effort selection, cut re-review loops via push hygiene and workflow settings, Fast mode or automatic review off), each with an estimated monthly saving and the change to make. Read-only.
 license: Apache-2.0
 metadata:
   author: gvago
   variant: workflow
-  version: 1.0.0
+  version: 1.1.0
 ---
 
 # qodo-credit-usage-insights
@@ -73,21 +73,37 @@ ranked list of changes, the estimated saving of each, and where to make it.
      `runway.recent_sample`). A runway of 0 means the pool is used up: lead with that.
      Also lead with the runway if it ends before `runway.cycle_end`. When it is null,
      give the balance and `runway.runway_unavailable_reason`.
-   - **The top 3 to 5 recommendations by saving.** For each: the repository, the setting
-     to change (from `levers.md`), the estimated monthly saving, and the trade-off.
+   - **The top 3 to 5 recommendations by saving.** For each: the repository, the workflow
+     or portal change (from `levers.md`), the estimated monthly saving, and the trade-off.
      A null saving means the data can't price it: say "unknown", don't guess.
      Group one repo's recommendations together.
    - **Outlier PRs** (`outlier_prs`) when they hold a large share of credits
      (`outlier_pr_credit_share`): name the top few as examples of review loops.
    - **What the data can't tell:** whether a repo's findings are valuable, and who
      authored a PR when `person_attribution_share` is low.
-5. **Don't recommend turning a repo off on the numbers alone.** `fast_or_auto_review_off`
-   means "cheap, high-volume, little Deep review". Suggest Fast mode first only when
-   `fast_mode_monthly_credit_change` is negative (a saving). If the repo is
-   `already_fast`, or Fast would cost more, say so. Suggest automatic review off only
-   after the repo's owners confirm nobody relies on its reviews, and present
-   `monthly_credits_if_off` as an upper bound: reviews people then request by hand
-   still cost credits.
+5. **Protect review quality before recommending cuts.**
+   - **`tune_effort_selection`:** Present the calculated saving as a rough scenario
+     estimate based on observed Balanced averages (as if every Deep run ran at Balanced),
+     not a guaranteed upper bound: actual savings from prompt refinement or tier changes
+     may be lower or higher depending on PR size and complexity. Recommend keeping
+     **Auto** and refining the effort-selection prompt and repo instructions first so
+     Qodo picks Deep for high-risk changes. Only mention lowering the effort ceiling to
+     Balanced as a fallback for low-risk repos where the team confirms Deep isn't needed.
+   - **`cut_re_review_loops`:** Do not recommend turning **Review every push** off.
+     Recommend fixing push hygiene instead: have coding agents and developers batch all
+     fixes from a round and verify/review them locally before pushing once, provide full
+     PR context including the ticket link and cross-repo PRs/branches, and verify
+     incremental follow-up reviews are still on. Note that setting the trigger to
+     **Published PRs** avoids the draft-opening review, but with **Review every push**
+     enabled, later pushes to a draft PR are still reviewed; teams wanting fewer draft
+     reviews should hold pushes locally until ready.
+   - **`fast_or_auto_review_off`:** Don't recommend turning a repo off on the numbers
+     alone. This means "cheap, high-volume, little Deep review". Suggest Fast mode first
+     only when `fast_mode_monthly_credit_change` is negative (a saving). If the repo is
+     `already_fast`, or Fast would cost more, say so. Suggest automatic review off only
+     after the repo's owners confirm nobody relies on its reviews, and present
+     `monthly_credits_if_off` as an upper bound: reviews people then request by hand
+     still cost credits.
 
 ## Tuning
 
