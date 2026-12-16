@@ -28,9 +28,11 @@ Auto mode lets Qodo pick Fast, Balanced or Deep per PR, and skip trivial ones.
   repo to see why Auto escalated (for example, noisy diffs, generated files, or broad
   instructions) and tighten the guidance so Deep runs on genuinely risky or complex
   changes rather than routine ones.
-- **Estimated saving:** The number reported by the analyzer is an **upper bound**,
-  calculated as if every Deep run dropped to Balanced. Prompt refinement will save a
-  fraction of that while preserving Deep where it matters.
+- **Estimated saving:** The number reported by the analyzer is a **scenario estimate**
+  priced from observed Balanced averages (as if every Deep run had run at Balanced), not
+  a guaranteed upper bound. Because Deep and Balanced PRs often differ in size and
+  complexity, actual savings from prompt refinement or tier changes can be lower or
+  higher than that estimate.
 - **Fallback only (low-risk repos):** Only if the repo's owners confirm they do not rely
   on Deep findings, set **Auto** with the effort range's upper bound at **Balanced**
   (`review_effort_range`, upper = `balanced`). Auto keeps skipping trivial PRs and
@@ -66,8 +68,11 @@ pushes instead.
   focus only on new changes** (`enable_incremental_review`) is still on. It is on by
   default, but if someone turned it off, every follow-up push re-reviews the whole PR.
 - **Draft PRs (Workflow tab):** **Draft and published PRs** reviews a PR when opened as a
-  draft and again when published. Use **Published PRs** unless drafts really need
-  feedback. With **Review every push** on, draft pushes are reviewed too.
+  draft and again when published. Setting the trigger to **Published PRs** avoids that
+  initial draft-opening review, but while **Review every push** stays on, later pushes to
+  a draft PR are still reviewed. For teams that want fewer draft reviews without
+  disabling per-push coverage, batch or postpone pushes locally until the PR is ready for
+  review rather than relying on the **Published PRs** trigger alone.
 
 ## `fast_or_auto_review_off`
 

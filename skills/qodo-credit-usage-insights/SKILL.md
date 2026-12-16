@@ -82,16 +82,21 @@ ranked list of changes, the estimated saving of each, and where to make it.
    - **What the data can't tell:** whether a repo's findings are valuable, and who
      authored a PR when `person_attribution_share` is low.
 5. **Protect review quality before recommending cuts.**
-   - **`tune_effort_selection`:** Treat the estimated saving as an upper bound (what
-     would be saved if every Deep run dropped to Balanced). Recommend keeping **Auto**
-     and refining the effort-selection prompt and repo instructions first so Qodo picks
-     Deep for high-risk changes. Only mention lowering the effort ceiling to Balanced as
-     a fallback for low-risk repos where the team confirms Deep isn't needed.
+   - **`tune_effort_selection`:** Present the calculated saving as a rough scenario
+     estimate based on observed Balanced averages (as if every Deep run ran at Balanced),
+     not a guaranteed upper bound: actual savings from prompt refinement or tier changes
+     may be lower or higher depending on PR size and complexity. Recommend keeping
+     **Auto** and refining the effort-selection prompt and repo instructions first so
+     Qodo picks Deep for high-risk changes. Only mention lowering the effort ceiling to
+     Balanced as a fallback for low-risk repos where the team confirms Deep isn't needed.
    - **`cut_re_review_loops`:** Do not recommend turning **Review every push** off.
-     Recommend fixing push hygiene instead (have coding agents and developers batch all
+     Recommend fixing push hygiene instead: have coding agents and developers batch all
      fixes from a round and verify/review them locally before pushing once, provide full
-     PR context including the ticket link and cross-repo PRs/branches, verify incremental
-     follow-up reviews are still on, and keep the trigger on **Published PRs**).
+     PR context including the ticket link and cross-repo PRs/branches, and verify
+     incremental follow-up reviews are still on. Note that setting the trigger to
+     **Published PRs** avoids the draft-opening review, but with **Review every push**
+     enabled, later pushes to a draft PR are still reviewed; teams wanting fewer draft
+     reviews should hold pushes locally until ready.
    - **`fast_or_auto_review_off`:** Don't recommend turning a repo off on the numbers
      alone. This means "cheap, high-volume, little Deep review". Suggest Fast mode first
      only when `fast_mode_monthly_credit_change` is negative (a saving). If the repo is

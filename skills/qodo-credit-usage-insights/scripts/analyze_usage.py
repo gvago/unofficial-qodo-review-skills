@@ -152,9 +152,9 @@ def analyze(meta, balance, analytics, reviews, recent=None):
                 r["mode_reviews"]["extended"] * max(avg(r["mode_credits"]["extended"], r["mode_reviews"]["extended"]) - std_avg, 0)
             recs.append({"repository": name, "action": "tune_effort_selection", "monthly_credits_saved": per_month(saving, months),
                          "why": f"Deep reviews are {deep:.0%} of this repo's credits ({r['mode_reviews']['extended']} runs)."
-                                + (" Upper-bound saving if every Deep run ran at Balanced; refine effort-selection guidance first."
+                                + (" Scenario estimate priced from observed Balanced averages if every Deep run ran at Balanced; actual savings may be lower or higher. Refine effort-selection guidance first."
                                    if std_avg is not None else
-                                   " No Balanced reviews were seen to price the change, so the upper-bound saving is unknown.")})
+                                   " No Balanced reviews were seen to price the scenario, so the estimated saving is unknown.")})
         if row["re_review_credit_share"] >= RE_REVIEW_SHARE and row["reviews_per_pr"] >= RE_REVIEWS_PER_PR:
             auto = row["re_reviews_auto_triggered"] or 0
             recs.append({"repository": name, "action": "cut_re_review_loops", "monthly_credits_saved": round(re_review_excess(r["prs"]) / months),
