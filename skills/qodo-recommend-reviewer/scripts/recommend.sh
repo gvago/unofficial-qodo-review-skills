@@ -11,11 +11,26 @@ author=$(gh pr view "$pr" -R "$repo" --json author -q .author.login)
 
 # One author login per past merged PR, per changed file.
 history=$(gh pr diff "$pr" -R "$repo" --name-only | awk -v max="${MAX_FILES:-20}" 'NR <= max' | while read -r path; do
-  if out=$(qodo read pull-request by-file --repo "$repo" --file-path "$path" --limit 20 --json 2>"$err"); then
-    jq -r '.pull_requests[].metadata.author_login // empty' <<<"$out"
-  elif ! grep -q MT-NOT-FOUND <<<"$out"; then # new file = no history; anything else is real
-    echo "qodo failed for $path: $out" >&2; cat "$err" >&2; exit 1
+  status=0
+  out=$(qodo read pull-request by-file --repo "$repo" --file-path "$path" --limit 20 --json 2>"$err") || status=$?
+  # Like launcher-lib.mjs: try the whole output, individual lines, then the outer braces.
+  payload=$(jq -Rse '
+    . as $text | first(
+      ($text, ($text | split("\n")[]),
+        ($text | index("{") as $start | rindex("}") as $end |
+          select($start != null and $end != null) | .[$start:$end+1])) |
+      fromjson? | select(type == "object")
+    ) // error("Qodo stdout contains no valid JSON object")
+  ' <<<"$out") || exit 1
+  code=$(jq -r '.error.code? // .code? // empty' <<<"$payload")
+  [ "$code" = MT-NOT-FOUND ] && continue # new file = no history
+  if [ "$status" -ne 0 ] || ! jq -e '
+    (.error | not) and (.code | not) and
+    (.qar_operation_result_truncated != true) and (.pull_requests | type == "array")
+  ' <<<"$payload" >/dev/null; then
+    echo "qodo failed for $path: $payload" >&2; cat "$err" >&2; exit 1
   fi
+  jq -r '.pull_requests[].metadata.author_login // empty' <<<"$payload"
 done)
 
 # Most frequent first, minus the PR author and bots.

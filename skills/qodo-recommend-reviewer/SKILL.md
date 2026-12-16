@@ -32,6 +32,11 @@ skills/qodo-recommend-reviewer/scripts/recommend.sh owner/repo 123 --dry-run
 
 `--dry-run` prints the candidates and requests nobody. Drop it to request the reviewer.
 
+Script regression checks (Python 3, Bash and jq; no credentials or network):
+```bash
+python3 skills/qodo-recommend-reviewer/scripts/test_recommend.py
+```
+
 Needs `gh` (logged in), `jq`, and the Qodo CLI logged in to the same Qodo workspace that indexes the repo.
 
 ## Setup
