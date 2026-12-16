@@ -1,0 +1,37 @@
+name: Recommend reviewer from Qodo PR history
+on:
+  pull_request_target:
+    types: [opened, ready_for_review]
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  recommend:
+    # Skips until wired up: see "Setup" in skills/qodo-recommend-reviewer/SKILL.md.
+    if: github.event.pull_request.draft == false && vars.QODO_BASE_URL != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      # Trusted base-branch code only; the PR's own code is never checked out or run.
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install pinned Qodo CLI
+        run: |
+          mkdir -p "$HOME/.qodo/bin"
+          curl -fsSL https://get.qodo.ai/releases/2.11.2/qodo.mjs -o "$HOME/.qodo/bin/qodo"
+          echo "078d79daa3b794173fc43df56a104b46bbe671879f0fc8eaa69e5508c433b1e2  $HOME/.qodo/bin/qodo" | sha256sum -c -
+          chmod +x "$HOME/.qodo/bin/qodo"
+          echo "$HOME/.qodo/bin" >> "$GITHUB_PATH"
+      - name: Recommend and request reviewer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          QODO_API_KEY: ${{ secrets.QODO_API_KEY }}
+          QODO_BASE_URL: ${{ vars.QODO_BASE_URL }}
+          QODO_DISABLE_AUTOUPDATE: '1'
+        run: |
+          qodo tools --refresh >/dev/null  # a fresh runner has no tool catalog yet
+          skills/qodo-recommend-reviewer/scripts/recommend.sh "$GITHUB_REPOSITORY" "${{ github.event.pull_request.number }}"
