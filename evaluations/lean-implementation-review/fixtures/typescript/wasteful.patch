@@ -1,0 +1,98 @@
+diff --git a/src/app.ts b/src/app.ts
+index 70a1c1b..546591f 100644
+--- a/src/app.ts
++++ b/src/app.ts
+@@ -5,6 +5,7 @@ import { getSalary } from "./routes/salaries.js";
+ import { getTeamOverview } from "./routes/teams.js";
+ import { getDirectReports } from "./routes/directory.js";
+ import { getEntitlement } from "./routes/entitlement.js";
++import { getTimeOffSummary } from "./routes/timeoff.js";
+ 
+ declare global {
+   namespace Express {
+@@ -23,6 +24,7 @@ app.get("/employees/:id/salary", getSalary);
+ app.get("/managers/:id/team", getTeamOverview);
+ app.get("/managers/:id/directory", getDirectReports);
+ app.get("/employees/:id/entitlement", getEntitlement);
++app.get("/employees/:id/time-off/summary", getTimeOffSummary);
+ 
+ app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+   if (err instanceof AppError) return res.status(err.status).json({ code: err.code, message: err.message });
+diff --git a/src/routes/teams.ts b/src/routes/teams.ts
+index 7053666..85252cc 100644
+--- a/src/routes/teams.ts
++++ b/src/routes/teams.ts
+@@ -5,12 +5,8 @@ export async function getTeamOverview(req: Request, res: Response, next: NextFun
+   try {
+     const { companyId } = req.user;
+     const ids = await employees.listReportIds(companyId, req.params.id);
+-    const members: { id: string; name: string }[] = [];
+-    for (const id of ids) {
+-      const employee = await employees.findById(companyId, id);
+-      if (employee) members.push({ id: employee.id, name: employee.name });
+-    }
+-    res.json({ managerId: req.params.id, members });
++    const members = await employees.findByIds(companyId, ids);
++    res.json({ managerId: req.params.id, members: members.map((e) => ({ id: e.id, name: e.name })) });
+   } catch (err) {
+     next(err);
+   }
+diff --git a/src/routes/timeoff.ts b/src/routes/timeoff.ts
+new file mode 100644
+index 0000000..83827aa
+--- /dev/null
++++ b/src/routes/timeoff.ts
+@@ -0,0 +1,53 @@
++import type { Request, Response, NextFunction } from "express";
++import * as employees from "../db/employees.js";
++import * as timeoff from "../db/timeoff.js";
++import type { TimeOffRequest } from "../db/timeoff.js";
++import { isEnabled } from "../clients/toggles.js";
++import { getPayrollProfile } from "../clients/payroll.js";
++import { entitlementFor } from "../services/entitlement.js";
++import { NotFoundError, UpstreamError } from "../errors.js";
++
++interface Balance {
++  entitled: number;
++  used: number;
++  pending: number;
++  remaining: number;
++}
++
++function toBalance(
++  entitled: number,
++  requests: TimeOffRequest[],
++  countPending: boolean,
++  options: { includeRejected?: boolean } = {},
++): Balance {
++  const byStatus: Record<string, TimeOffRequest[]> = {};
++  for (const r of requests) (byStatus[r.status] ??= []).push(r);
++  const used = (byStatus.approved ?? []).reduce((sum, r) => sum + r.days, 0);
++  const pending = (byStatus.pending ?? []).reduce((sum, r) => sum + r.days, 0);
++  return { entitled, used, pending, remaining: entitled - used - (countPending ? pending : 0) };
++}
++
++/** Current-year paid-leave balance for one employee. */
++export async function getTimeOffSummary(req: Request, res: Response, next: NextFunction) {
++  try {
++    const { companyId } = req.user;
++    if (!(await isEnabled("time-off-summary", companyId))) throw new NotFoundError("route");
++    const employee = await employees.findById(companyId, req.params.id);
++    if (!employee) throw new NotFoundError("employee");
++
++    const year = new Date().getUTCFullYear();
++    const entitled = await entitlementFor(companyId, employee.id);
++    const requests = await timeoff.listForEmployees(companyId, [employee.id], year);
++    const countPending = await isEnabled("count-pending-time-off", companyId);
++    const body: Record<string, unknown> = { employeeId: employee.id, year, ...toBalance(entitled, requests, countPending) };
++
++    if (await isEnabled("time-off-show-contract", companyId)) {
++      const profile = await getPayrollProfile(companyId, employee.id);
++      body.contractType = profile.contractType;
++    }
++    res.json(body);
++  } catch (err) {
++    if (err instanceof UpstreamError && err.message === "payroll responded 404") return next(new NotFoundError("payroll profile"));
++    next(err);
++  }
++}

@@ -1,0 +1,120 @@
+diff --git a/billing/handlers/accounts.py b/billing/handlers/accounts.py
+index 5caadcd..473a041 100644
+--- a/billing/handlers/accounts.py
++++ b/billing/handlers/accounts.py
+@@ -2,9 +2,5 @@ from billing.repo import customers
+ 
+ 
+ def get_account_overview(ctx: dict, owner_id: str) -> dict:
+-    accounts = []
+-    for customer_id in customers.list_account_ids(ctx["company_id"], owner_id):
+-        customer = customers.find_by_id(ctx["company_id"], customer_id)
+-        if customer is not None:
+-            accounts.append({"id": customer["id"], "name": customer["name"]})
+-    return {"owner_id": owner_id, "accounts": accounts}
++    rows = customers.list_accounts(ctx["company_id"], owner_id)
++    return {"owner_id": owner_id, "accounts": [{"id": c["id"], "name": c["name"]} for c in rows]}
+diff --git a/billing/handlers/invoices.py b/billing/handlers/invoices.py
+new file mode 100644
+index 0000000..67dc4ff
+--- /dev/null
++++ b/billing/handlers/invoices.py
+@@ -0,0 +1,46 @@
++import datetime
++
++from billing.clients.flags import get_flags
++from billing.clients.tax import get_tax_profile
++from billing.errors import NotFoundError, UpstreamError
++from billing.repo import customers, invoices
++from billing.services.pricing import discount_pct_from
++from billing.utils import group_by
++
++FLAGS = ["invoice-summary", "invoice-summary-latest", "invoice-summary-region"]
++
++
++def get_invoice_summary(ctx: dict, customer_id: str) -> dict:
++    """Current-year invoice totals for one customer, after the contract discount."""
++    company_id = ctx["company_id"]
++    flags = get_flags(FLAGS, company_id)
++    if not flags.get("invoice-summary"):
++        raise NotFoundError("route")
++    customer = customers.find_by_id(company_id, customer_id)
++    if customer is None:
++        raise NotFoundError("customer")
++
++    year = datetime.date.today().year
++    try:
++        profile = get_tax_profile(company_id, customer["id"])
++    except UpstreamError as e:
++        if e.service == "tax" and e.upstream_status == 404:
++            raise NotFoundError("tax profile") from e
++        raise
++    discount_pct = discount_pct_from(customer, profile)
++    rows = invoices.list_for_customers(company_id, [customer["id"]], year)
++    by_status = group_by(rows, lambda r: r["status"])
++    open_cents = sum(r["amount_cents"] for r in by_status.get("open", []))
++    body = {
++        "customer_id": customer["id"],
++        "year": year,
++        "discount_pct": discount_pct,
++        "open_cents": open_cents,
++        "paid_cents": sum(r["amount_cents"] for r in by_status.get("paid", [])),
++        "due_cents": open_cents * (100 - discount_pct) // 100,
++    }
++    if flags.get("invoice-summary-latest"):
++        body["latest_issued_on"] = max((r["issued_on"] for r in rows), default=None)
++    if flags.get("invoice-summary-region"):
++        body["region"] = profile["region"]
++    return body
+diff --git a/billing/handlers/portfolio.py b/billing/handlers/portfolio.py
+index 80faccd..7621614 100644
+--- a/billing/handlers/portfolio.py
++++ b/billing/handlers/portfolio.py
+@@ -2,9 +2,5 @@ from billing.repo import customers
+ 
+ 
+ def get_portfolio(ctx: dict, owner_id: str) -> dict:
+-    accounts = []
+-    for customer_id in customers.list_account_ids(ctx["company_id"], owner_id):
+-        customer = customers.find_by_id(ctx["company_id"], customer_id)
+-        if customer is not None:
+-            accounts.append({"id": customer["id"], "name": customer["name"], "tier": customer["tier"]})
+-    return {"owner_id": owner_id, "accounts": accounts}
++    rows = customers.list_accounts(ctx["company_id"], owner_id)
++    return {"owner_id": owner_id, "accounts": [{"id": c["id"], "name": c["name"], "tier": c["tier"]} for c in rows]}
+diff --git a/billing/repo/customers.py b/billing/repo/customers.py
+index 41a9b92..05395f3 100644
+--- a/billing/repo/customers.py
++++ b/billing/repo/customers.py
+@@ -10,6 +10,5 @@ def find_by_ids(company_id: str, ids: list[str]) -> list[dict]:
+     return pool.query("SELECT * FROM customers WHERE company_id = %s AND id = ANY(%s) ORDER BY name, id", (company_id, ids))
+ 
+ 
+-def list_account_ids(company_id: str, owner_id: str) -> list[str]:
+-    rows = pool.query("SELECT id FROM customers WHERE company_id = %s AND owner_id = %s ORDER BY name, id", (company_id, owner_id))
+-    return [r["id"] for r in rows]
++def list_accounts(company_id: str, owner_id: str) -> list[dict]:
++    return pool.query("SELECT * FROM customers WHERE company_id = %s AND owner_id = %s ORDER BY name, id", (company_id, owner_id))
+diff --git a/billing/services/pricing.py b/billing/services/pricing.py
+index 18ac65a..b519d49 100644
+--- a/billing/services/pricing.py
++++ b/billing/services/pricing.py
+@@ -3,11 +3,14 @@ from billing.errors import NotFoundError
+ from billing.repo import customers
+ 
+ 
+-def discount_pct_for(company_id: str, customer_id: str) -> int:
++def discount_pct_from(customer: dict, profile: dict) -> int:
+     """Contract discount in percent; strategic accounts get 5 points on top, capped at 50."""
++    bonus = 5 if customer["tier"] == "strategic" else 0
++    return min(profile["discount_pct"] + bonus, 50)
++
++
++def discount_pct_for(company_id: str, customer_id: str) -> int:
+     customer = customers.find_by_id(company_id, customer_id)
+     if customer is None:
+         raise NotFoundError("customer")
+-    profile = get_tax_profile(company_id, customer["id"])
+-    bonus = 5 if customer["tier"] == "strategic" else 0
+-    return min(profile["discount_pct"] + bonus, 50)
++    return discount_pct_from(customer, get_tax_profile(company_id, customer["id"]))

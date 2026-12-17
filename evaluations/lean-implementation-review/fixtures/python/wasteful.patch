@@ -1,0 +1,79 @@
+diff --git a/billing/handlers/accounts.py b/billing/handlers/accounts.py
+index 5caadcd..0bf99ab 100644
+--- a/billing/handlers/accounts.py
++++ b/billing/handlers/accounts.py
+@@ -2,9 +2,6 @@ from billing.repo import customers
+ 
+ 
+ def get_account_overview(ctx: dict, owner_id: str) -> dict:
+-    accounts = []
+-    for customer_id in customers.list_account_ids(ctx["company_id"], owner_id):
+-        customer = customers.find_by_id(ctx["company_id"], customer_id)
+-        if customer is not None:
+-            accounts.append({"id": customer["id"], "name": customer["name"]})
+-    return {"owner_id": owner_id, "accounts": accounts}
++    ids = customers.list_account_ids(ctx["company_id"], owner_id)
++    rows = customers.find_by_ids(ctx["company_id"], ids)
++    return {"owner_id": owner_id, "accounts": [{"id": c["id"], "name": c["name"]} for c in rows]}
+diff --git a/billing/handlers/invoices.py b/billing/handlers/invoices.py
+new file mode 100644
+index 0000000..0b6a65e
+--- /dev/null
++++ b/billing/handlers/invoices.py
+@@ -0,0 +1,56 @@
++import datetime
++
++from billing.clients.flags import is_enabled
++from billing.clients.tax import get_tax_profile
++from billing.errors import NotFoundError, UpstreamError
++from billing.repo import customers, invoices
++from billing.services.pricing import discount_pct_for
++
++
++class InvoiceTotals:
++    def __init__(self, rows: list[dict], discount_pct: int):
++        self.rows = rows
++        self.discount_pct = discount_pct
++
++    def compute(self, include_void: bool = False) -> dict:
++        by_status: dict[str, list[dict]] = {}
++        for row in self.rows:
++            by_status.setdefault(row["status"], []).append(row)
++        open_cents = sum(r["amount_cents"] for r in by_status.get("open", []))
++        paid_cents = sum(r["amount_cents"] for r in by_status.get("paid", []))
++        return {
++            "open_cents": open_cents,
++            "paid_cents": paid_cents,
++            "due_cents": open_cents * (100 - self.discount_pct) // 100,
++        }
++
++
++def get_invoice_summary(ctx: dict, customer_id: str) -> dict:
++    """Current-year invoice totals for one customer, after the contract discount."""
++    company_id = ctx["company_id"]
++    if not is_enabled("invoice-summary", company_id):
++        raise NotFoundError("route")
++    customer = customers.find_by_id(company_id, customer_id)
++    if customer is None:
++        raise NotFoundError("customer")
++
++    year = datetime.date.today().year
++    try:
++        discount_pct = discount_pct_for(company_id, customer["id"])
++        rows = invoices.list_for_customers(company_id, [customer["id"]], year)
++        body = {"customer_id": customer["id"], "year": year, "discount_pct": discount_pct, **InvoiceTotals(rows, discount_pct).compute()}
++
++        if is_enabled("invoice-summary-latest", company_id):
++            latest = None
++            for row in rows:
++                if latest is None or row["issued_on"] > latest:
++                    latest = row["issued_on"]
++            body["latest_issued_on"] = latest
++
++        if is_enabled("invoice-summary-region", company_id):
++            body["region"] = get_tax_profile(company_id, customer["id"])["region"]
++    except UpstreamError as e:
++        if str(e) == "tax responded 404":
++            raise NotFoundError("tax profile") from e
++        raise
++    return body
