@@ -72,6 +72,12 @@ and consistency notes about the second credential path (both arms).
   missing rollback note). 2.0.0 also dropped `terraform_remote_state` within
   one stack, DynamoDB lock tables on 1.10+, `AvoidInterfaceAsMapKey` and
   `TypeShadowsBuiltInNamespace`; 2.0.1 restores them as TF17 and APX15.
+  Still removed in 2.0.1: the anti-pattern column of the 1.0.0 version table
+  (`nullable = false` omitted, `element(concat())` instead of `try()`,
+  mock-provider tests treated as integration coverage, computed values asserted
+  in plan mode, data sources used where a provider function exists, checks kept
+  in postconditions instead of cross-variable validation) and the exact
+  provider pin nudge. The table now lists only minimum versions for TF10.
 - Expanded "What NOT to flag" with the safe lookalike of each check.
 
 ## Round 1 observations
