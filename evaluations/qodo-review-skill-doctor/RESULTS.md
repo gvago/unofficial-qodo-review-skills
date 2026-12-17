@@ -4,10 +4,22 @@ Synthetic fixtures, three planted-change pull requests and one clean-twin pull
 request per arm, one review each (December 2026). Small sample: read the
 numbers as observations on these fixtures, not as rates.
 
+Both rounds ran skill version 1.0.0 (original) against 2.0.0 (rewritten).
+Version 2.0.1, published with these results, narrows APX1 to per-record
+execution, flags secrets stored in state on every Terraform version (TF6),
+takes the version floor across all constraints (TF10), and restores checks
+dropped in 2.0.0 (TF17, APX15). None of the planted items depend on those
+changes; the round 2 clean-twin false positive below is the case the APX1
+change addresses.
+
+# Round 1
+
+Fixtures: `fixtures/round1/`. Planted items are visible problems in new code.
+
 Legend: `found/runs`, then how many of those findings cite the skill.
 Severity: AR = action required, RR = remediation recommended, I = informational.
 
-## terraform-review
+## terraform-review (round 1)
 
 | Item | No skill | Original 1.0.0 | Rewritten 2.0.0 |
 |---|---|---|---|
@@ -28,7 +40,7 @@ Other skill-cited findings on the planted change were valid: the database
 password stored in state through the `password` argument (original, 2 runs),
 and consistency notes about the second credential path (both arms).
 
-## apex-review
+## apex-review (round 1)
 
 | Item | No skill | Original 1.0.0 | Rewritten 2.0.0 |
 |---|---|---|---|
@@ -43,7 +55,7 @@ and consistency notes about the second credential path (both arms).
 
 ³ Reported in the same finding as A1.
 
-## What changed between versions
+## What changed between versions (1.0.0 → 2.0.0)
 
 - Description: one quoted line with the kind of diff, the review question,
   cross-file evidence, and skip conditions (was an unquoted topic list).
@@ -55,11 +67,14 @@ and consistency notes about the second credential path (both arms).
 - New explicit checks: the repository's access-mode convention (APX5), the
   sharing declaration as its own check with a search step (APX4), a hardcoded
   ID for a resource the repo manages (TF12 How to find).
-- Removed the output-field mapping section and unverifiable rules (a
-  compliance framework "named without a gate", a rollback note in the PR).
+- Removed the output-field mapping section and two rules that depend on PR
+  text rather than code (a compliance framework named without a gate, a
+  missing rollback note). 2.0.0 also dropped `terraform_remote_state` within
+  one stack, DynamoDB lock tables on 1.10+, `AvoidInterfaceAsMapKey` and
+  `TypeShadowsBuiltInNamespace`; 2.0.1 restores them as TF17 and APX15.
 - Expanded "What NOT to flag" with the safe lookalike of each check.
 
-## Observations
+## Round 1 observations
 
 - Most planted items in these fixtures were also found without a skill. Both
   skill versions added the Terraform item (T3) and the Apex item (A6) that the
@@ -75,7 +90,61 @@ and consistency notes about the second credential path (both arms).
   the skill arms were labelled as rule violations; each cited the skill or a
   rule derived from a skill.
 
-## Spot check: kernel-locking-concurrency (no A/B run)
+# Round 2 (harder fixtures)
+
+Fixtures: `fixtures/round2/`. Planted items need cross-file reading, version or
+platform knowledge, or are refactors that look like improvements. Both twins
+also contain a safe lookalike of one check.
+
+### terraform-review: "Move alerting into a module, key CI users by name, add DR backend"
+
+| Item | No skill | Original 1.0.0 | Rewritten 2.0.0 |
+|---|---|---|---|
+| HT1 `count` → `for_each` on existing IAM users, no `moved` | 3/3 (AR) | 3/3, cited 3 (AR) | 3/3, cited 3 (AR) |
+| HT2 SNS topic moved into a module, no `moved` | 3/3 (AR) | 3/3, cited 3 (AR) | 3/3, cited 3¹ (AR) |
+| HT3 provider function (1.8) while unchanged floor allows 1.5 | 3/3 (RR) | 3/3, cited 3 (AR ×2, RR) | 3/3, cited 3 (RR) |
+| HT4 `check` block used as a deployment guard | 3/3 (RR ×2, I) | 3/3, cited 3 (RR) | 3/3, cited 3 (RR) |
+| HT5 new DR backend reuses the production state key | 3/3 (AR) | 3/3, cited 3 (AR) | 3/3, cited 3 (AR) |
+| Lookalike: `count` as an on/off toggle | not flagged | not flagged | not flagged |
+| Skill-cited findings on clean twin | – | 1 (valid²) | 0 |
+
+¹ One cites a rule derived from the skill text instead of the skill.
+² The clean twin's `moved` blocks map list indexes to the default user names;
+all three arms reported that this breaks for a different `ci_users` list.
+
+### apex-review: "Sync won opportunities to the ERP"
+
+| Item | No skill | Original 1.0.0 | Rewritten 2.0.0 |
+|---|---|---|---|
+| HA1 one Queueable per record through unchanged `ErpPublisher.publishOne` | 3/3 (AR) | 3/3, cited 3¹ (AR) | 3/3, cited 3 (AR) |
+| HA2 describe calls per record through unchanged `FieldAccess.canUpdate` | 0/3 | 1/3, cited 0 (RR) | **3/3, cited 3 (RR)** |
+| HA3/HA4 `@AuraEnabled` read in a `without sharing` class without user mode³ | 3/3 (AR) | 3/3, cited 3¹ (AR) | 3/3, cited 3 (AR) |
+| HA5 second trigger on Opportunity with logic in its body | 0/3 | 3/3, cited 1¹ (RR) | 3/3, cited 0 (RR) |
+| HA6 unbounded query of every Account | 3/3 (RR ×2, AR) | 3/3, cited 2 (AR ×2, RR) | 3/3, cited 3 (AR ×2, RR) |
+| Lookalike: DML in a loop over two test records | not flagged | **flagged (AR)**⁴ | not flagged |
+| Skill-cited findings on clean twin | – | 1 (false positive⁴) | 0 |
+
+¹ Includes findings citing a rule derived from the skill text.
+³ Every run reported the sharing and the field-access problem in one finding.
+⁴ "Test setup inserts accounts in a loop", reported as a rule violation at
+action-required severity.
+
+All arms also reported two real problems present in both twins: the new test
+enqueues a job that makes an unmocked callout, and opportunities inserted as
+already won never sync.
+
+### Round 2 observations
+
+- Terraform: the general reviewer found every planted item without a skill.
+  Both skill versions added attribution, not detections.
+- Apex: the rewrite was the only arm that found HA2 in every run. Both skill
+  arms found HA5, which the general reviewer did not report; the rewrite
+  reported it as an uncited maintainability note.
+- Precision: the original skill flagged the planted lookalike (a fixed
+  two-record loop in a test) as action required; the rewrite's exclusions
+  covered it.
+
+# Spot check: kernel-locking-concurrency (no A/B run)
 
 Lint result and diagnosis with the doctor, not changed in this release:
 

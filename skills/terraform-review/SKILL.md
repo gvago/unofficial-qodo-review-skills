@@ -7,7 +7,7 @@ metadata:
   adapted_by: PR Agent Pro Team; restructured for steering by gvago
   source: https://github.com/antonbabenko/terraform-skill (terraform-skill v1.17.1)
   variant: review
-  version: 2.0.0
+  version: 2.0.1
 ---
 
 # Terraform review
@@ -23,7 +23,7 @@ apply cleanly on a fresh account.
 
 ## How to apply
 
-1. Run every check below (TF1–TF16) against the changed code. Quote the
+1. Run every check below (TF1–TF17) against the changed code. Quote the
    check's **Check** line as the guidance behind each finding and give its ID.
 2. Read beyond the hunk. Before judging, open:
    - every `terraform {}` block (usually `versions.tf`, `main.tf`, `backend.tf`)
@@ -73,11 +73,11 @@ apply cleanly on a fresh account.
 - **Consequence:** the secret is written to state outputs, readable by anyone with `terraform output` or remote-state access → action required.
 - **Fix:** output only non-secret identifiers (endpoint, port, secret ARN); consumers read the secret from the secret manager.
 
-### TF6. Secret stored in state where a write-only path exists
-- **Check:** On a `required_version` floor of 1.11 or later, a secret passed to a resource argument that has a write-only variant (`password_wo`, `secret_string_wo`, other `*_wo`) must use it; a secret read through a data source must use an `ephemeral` resource (1.10+).
-- **How to find:** Read the floor (How to apply, step 2). For each changed `password =`, `master_password =`, `secret_string =` and similar argument fed from a variable or data source, check the provider for a `*_wo` variant. Below 1.11, flag only plaintext defaults (TF7).
+### TF6. Secret stored in state
+- **Check:** A secret must not be passed to a resource argument that stores it in state: on a `required_version` floor of 1.11 or later use the argument's write-only variant (`password_wo`, `secret_string_wo`, other `*_wo`); on any floor prefer a provider-managed secret; and a `*_wo` argument must not be fed by a data source that reads the same secret into state (use an `ephemeral` resource, 1.10+).
+- **How to find:** Read the floor (How to apply, step 2). For each changed `password =`, `master_password =`, `secret_string =` and similar argument fed from a variable or data source, flag it on every floor; on 1.11+ name the `*_wo` variant, below 1.11 name the provider-managed option (for example `manage_master_user_password = true`) or a secret-manager reference. For each changed `*_wo` argument, trace its value: a `data` source that returns the secret value (`aws_secretsmanager_secret_version`, `vault_generic_secret`) is a finding.
 - **Consequence:** the secret sits in plaintext in the state file → recommended; action required when the state backend is shared or unencrypted.
-- **Fix:** `password_wo` + `password_wo_version`, or source from a secret manager at runtime.
+- **Fix:** `password_wo` + `password_wo_version`, a provider-managed secret, or an `ephemeral` secret read.
 
 ### TF7. Plaintext secret in code, defaults or tfvars
 - **Check:** Secret values must not appear as literals in `.tf` files, variable defaults or committed `.tfvars`, and must not be passed through provisioner or `local-exec` commands.
@@ -103,7 +103,7 @@ apply cleanly on a fresh account.
 
 ### TF10. Feature newer than the `required_version` floor
 - **Check:** A feature must not be used when the configuration's `required_version` allows a Terraform version older than the feature's minimum (table below).
-- **How to find:** Read every `required_version` constraint, including in unchanged files, and take the lowest version it allows. For each changed line using a feature from the table, compare. Anchor on the changed line that uses the feature and cite the file and line of the `required_version` constraint. If no constraint exists, flag features from 1.10 onward as recommended.
+- **How to find:** Read every `required_version` constraint, including in unchanged files, and take the lowest Terraform version that satisfies all of them together (the root module's constraint and those of every module it calls). For each changed line using a feature from the table, compare. Anchor on the changed line that uses the feature and cite the file and line of the `required_version` constraint. If no constraint exists, flag features from 1.10 onward as recommended.
 - **Consequence:** `init`/`plan` fails, or the argument is ignored, for anyone on an allowed older version → action required when the floor is demonstrably too low.
 - **Fix:** raise `required_version` in the same PR, or use the older equivalent.
 
@@ -157,12 +157,18 @@ apply cleanly on a fresh account.
 - **Consequence:** callers pass wrong shapes that fail late → informational.
 - **Fix:** add `type`, `description`, and typed optional attributes.
 
+### TF17. State plumbing the stack does not need
+- **Check:** `terraform_remote_state` must not read values from a stack the same repository manages when a module output can pass them, and on a floor of 1.10 or later an S3 backend should use `use_lockfile` rather than add a DynamoDB lock table.
+- **How to find:** For each added `terraform_remote_state` data source, check whether its backend key belongs to a root module in this repository. For each changed S3 backend that adds `dynamodb_table`, read the floor.
+- **Consequence:** hidden coupling between stacks, or an extra table to run and secure → informational.
+- **Fix:** pass values through module outputs; use `use_lockfile = true` on 1.10+.
+
 ## What NOT to flag
 
 - A rename that already has a matching `moved` block anywhere in the configuration (often `moved.tf`).
 - `count` used as an on/off switch (`var.enabled ? 1 : 0`) or for identical, stateless replicas.
 - Sensitive outputs that contain only identifiers (endpoint, ARN, port, username without password).
-- Secret arguments on a floor below 1.11 that read from a secret manager at apply time; TF6 does not apply there.
+- Provider-managed secrets (`manage_master_user_password = true`) and references to a secret's ARN or name rather than its value.
 - A feature at or below the declared floor, or a floor raised in the same PR.
 - Old, universally available features (`try()`, `for_each`, `templatefile`) when no floor is declared.
 - Exact provider pins in production root modules.

@@ -1,13 +1,13 @@
 ---
 name: apex-review
-description: "Use when a PR diff adds or modifies Salesforce Apex classes, triggers, trigger handlers, SOQL/SOSL queries, DML, callouts, async jobs or Apex tests (.cls, .trigger). Answers: will this change hit a governor limit on a 200-record batch, bypass record or field access, or break when deployed to another org? Flags SOQL, DML, callouts or async enqueues reached from inside a loop or trigger body (including through helper methods the loop calls in unchanged classes), classes doing data access without a sharing declaration, queries or DML that skip the access mode the repo's other classes use, hardcoded record IDs, single-record trigger assumptions, logic in trigger bodies, and unsafe callouts. Skip for metadata-only, LWC/Aura-only, static-resource and formatting-only diffs."
+description: "Use when a PR diff adds or modifies Salesforce Apex classes, triggers, trigger handlers, SOQL/SOSL queries, DML, callouts, async jobs or Apex tests (.cls, .trigger). Answers: will this change hit a governor limit on a 200-record batch, bypass record or field access, or break when deployed to another org? Flags SOQL, DML, callouts or async enqueues executed once per record inside a loop (including through helper methods the loop calls in unchanged classes), classes doing data access without a sharing declaration, queries or DML that skip the access mode the repo's other classes use, hardcoded record IDs, single-record trigger assumptions, logic in trigger bodies, and unsafe callouts. Skip for metadata-only, LWC/Aura-only, static-resource and formatting-only diffs."
 license: Apache-2.0
 metadata:
   author: PR Agent Pro Team
   adapted_by: restructured for steering by gvago
   source: PMD Apex ruleset (https://github.com/pmd/pmd, BSD-2-Clause) + Salesforce Apex governor-limit docs
   variant: review
-  version: 2.0.0
+  version: 2.0.1
 ---
 
 # Apex review
@@ -23,12 +23,13 @@ different org. Report these findings even when the code works for one record.
 
 ## How to apply
 
-1. Run every check below (APX1–APX14) against the changed code. Quote the
+1. Run every check below (APX1–APX15) against the changed code. Quote the
    check's **Check** line as the guidance behind each finding and give its ID.
-2. Read beyond the hunk. A trigger body runs once per batch of up to 200
-   records, so treat it as a loop. For each changed loop or trigger handler,
-   open every method it calls, including methods in unchanged classes
-   (selectors, services, utilities), and see what they do per call.
+2. Read beyond the hunk. A trigger fires once per batch of up to 200 records,
+   so the per-record cost is whatever runs inside loops over those records.
+   For each changed loop over records, open every method it calls, including
+   methods in unchanged classes (selectors, services, utilities), and see what
+   they do per call.
 3. Report only on changed lines. When the evidence lives in an unchanged class
    (a selector that queries per call, the repo's access-mode convention, an
    existing trigger on the same object), anchor the finding on the changed
@@ -41,8 +42,8 @@ different org. Report these findings even when the code works for one record.
 ### Governor limits
 
 ### APX1. Limit-consuming operation per loop iteration
-- **Check:** A loop or trigger body must not execute SOQL, SOSL, DML, `Database.*` calls, callouts, `System.enqueueJob`, `@future` calls, `Messaging.sendEmail` or `Approval.process` once per iteration, directly or through any method it calls.
-- **How to find:** For each changed `for`/`while`/`do` loop and each trigger handler method, list every statement and method call in the body. Open each called method (also in unchanged classes, and their callees) and look for `[SELECT`, `Database.query`, `insert`/`update`/`upsert`/`delete`/`undelete`, `Database.insert/update/...`, `Http.send`, `System.enqueueJob`. Any hit is a finding; name the helper class and line.
+- **Check:** Code must not execute SOQL, SOSL, DML, `Database.*` calls, callouts, `System.enqueueJob`, `@future` calls, `Messaging.sendEmail` or `Approval.process` once per record, that is, inside a loop over records (including `Trigger.new`) or in a method that such a loop calls.
+- **How to find:** For each changed `for`/`while`/`do` loop over records or IDs, list every statement and method call in the loop body. Open each called method (also in unchanged classes, and their callees) and look for `[SELECT`, `Database.query`, `insert`/`update`/`upsert`/`delete`/`undelete`, `Database.insert/update/...`, `Http.send`, `System.enqueueJob`. Any hit is a finding; name the helper class and line. A handler or service that runs once per trigger invocation and makes one bulk call for all records is not a finding.
 - **Consequence:** `System.LimitException` once a batch exceeds 100 queries, 150 DML statements, 100 callouts or 50 enqueued jobs; the whole transaction rolls back → action required.
 - **Fix:** collect IDs before the loop, query once with `WHERE Id IN :ids` into a `Map`, look up inside the loop; add changed records to a list and run one DML after the loop. If a helper only offers a single-record method, add or use its bulk variant.
 
@@ -130,6 +131,12 @@ different org. Report these findings even when the code works for one record.
 - **Consequence:** tests pass without checking behaviour, or fail in orgs without the expected data → recommended.
 - **Fix:** create test data in `@testSetup`; add `Assert.areEqual` on the outcome.
 
+### APX15. Types that misbehave as map keys or shadow system types
+- **Check:** A `Map` or `Set` must not be keyed by an interface type whose implementations rely on an abstract class's `equals`/`hashCode`, and a new class, interface or enum must not reuse the name of a `System` or `Schema` type.
+- **How to find:** For each new `Map<`/`Set<` declaration, check whether the key type is an interface; for each new type declaration, compare its name with built-in types (`Account`, `Database`, `Test`, `Schema`, `Type`, `Limits`, `String`...).
+- **Consequence:** lookups miss existing keys; references silently resolve to the wrong type → recommended.
+- **Fix:** key by a concrete class or a stable field; rename the type.
+
 ## What NOT to flag
 
 - A query or DML that runs once before or after the loop, with lookups through a `Map` inside it (already bulkified).
@@ -152,6 +159,7 @@ Checks are derived from the **PMD Apex ruleset**
 `ApexXSSFromURLParam`, `ApexXSSFromEscapeFalse`, `AvoidHardcodingId`,
 `AvoidDirectAccessTriggerMap`, `AvoidLogicInTrigger`, `ApexCSRF`,
 `QueueableWithoutFinalizer`, `AvoidFutureAnnotation`, `EmptyCatchBlock`,
+`AvoidInterfaceAsMapKey`, `TypeShadowsBuiltInNamespace`,
 `AvoidGlobalModifier`, `ApexUnitTestShouldNotUseSeeAllDataTrue`,
 `ApexUnitTestClassShouldHaveAsserts`, and from Salesforce's published Apex
 governor-limit guidance. This skill is original prose for PR review, licensed

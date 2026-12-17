@@ -14,7 +14,7 @@ try:
 except ImportError:
     sys.exit("PyYAML is required: pip install pyyaml")
 
-CHECK_HEAD = re.compile(r"^###\s+([A-Z][A-Z0-9]*\d+[a-z]?)\.\s", re.M)
+CHECK_HEAD = re.compile(r"^###\s+([A-Z][A-Z0-9]*-?\d+[a-z]?)[.:]\s", re.M)
 EVAL_NAMES = re.compile(r"(^|/)(evals?|expected|answers?|fixtures?|scor(e|ing)|results?)(/|\.|_|$)", re.I)
 
 
@@ -92,6 +92,10 @@ def selftest():
     assert e == ["description has no skip condition"], e
     e, _ = lint(good.replace("## What NOT to flag", "## Notes"))
     assert e == ['no "What NOT to flag" section'], e
+    e, _ = lint(good.replace("### X1. Thing", "### SEC-1: Thing"))
+    assert e == [], e
+    e, _ = lint(good.replace("### X1. Thing", "### A11Y-12: Thing").replace("- **How to find:** grep.\n", ""))
+    assert e == ["A11Y-12: missing **How to find:**"], e
     assert EVAL_NAMES.search("evals/evals.json") and not EVAL_NAMES.search("references/rules.md")
     print("selftest ok")
 

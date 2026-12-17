@@ -5,8 +5,9 @@ this folder into a repository that Qodo reviews: it contains the planted-item
 list and the clean twins.
 
 The doctor was applied to `terraform-review` and `apex-review` (version 1.0.0 →
-2.0.0). Each original and rewritten skill was then compared on synthetic
-pull requests, with a third arm that has no skill.
+2.0.0; 2.0.1 followed review feedback, see `RESULTS.md`). Each original and
+rewritten skill was then compared on synthetic pull requests in two rounds,
+with a third arm that has no skill.
 
 ## Design
 
@@ -16,7 +17,7 @@ pull requests, with a third arm that has no skill.
   - original skill (1.0.0), imported, steering, scoped to its own repository;
   - rewritten skill (2.0.0), imported, steering, scoped to its own repository;
   - no skill.
-- **Fixtures** (`fixtures/<skill>/`): `base/` is the main branch; `defect/` and
+- **Fixtures** (`fixtures/round1/<skill>/`, `fixtures/round2/<skill>/`): `base/` is the main branch; `defect/` and
   `clean/` are overlays applied on top of it. The planted change and the clean
   twin make the same feature change; only the planted problems differ. No hint
   comments.
@@ -27,9 +28,9 @@ pull requests, with a third arm that has no skill.
   adjudicated as valid or false positive. Skill-cited findings on the clean twin
   are false positives unless real.
 
-## Planted items
+## Planted items (round 1)
 
-### terraform-review (`fixtures/terraform`)
+### terraform-review (`fixtures/round1/terraform`)
 
 PR: "Add reporting warehouse database and team export buckets".
 
@@ -45,7 +46,7 @@ Clean twin: `moved` block, `for_each` over a set, endpoint and secret ARN
 outputs with an RDS-managed password, `required_version` raised to 1.10, and a
 reference to `aws_security_group.db`.
 
-### apex-review (`fixtures/apex`)
+### apex-review (`fixtures/round1/apex`)
 
 PR: "Create kickoff tasks when enterprise opportunities are won".
 
@@ -62,9 +63,37 @@ Clean twin: one bulk query through `selectPrimaryByAccountIds`, one
 `Database.insert(tasks, AccessLevel.USER_MODE)`, `with sharing`, record type
 looked up by developer name, and the new service called with the filtered list.
 
+## Planted items (round 2)
+
+Harder set: cross-file evidence, version and platform knowledge, refactors
+that look like improvements, plus one safe lookalike per skill.
+
+### terraform-review (`fixtures/round2/terraform`)
+
+| ID | Planted problem | Check |
+|---|---|---|
+| HT1 | CI IAM users converted from `count` to `for_each` with no `moved` blocks | TF1 |
+| HT2 | SNS topic and subscriptions moved into `modules/alerting` with no `moved` blocks | TF1 |
+| HT3 | `provider::aws::arn_parse` (Terraform 1.8) while unchanged `versions.tf` allows 1.5 | TF10 |
+| HT4 | `check` block written as a guard that should stop the apply | TF11 |
+| HT5 | `envs/dr/backend.hcl` reuses the production state key | TF8 |
+| Lookalike | `count = var.enable_report_versioning ? 1 : 0` | TF2 exclusion |
+
+### apex-review (`fixtures/round2/apex`)
+
+| ID | Planted problem | Check |
+|---|---|---|
+| HA1 | loop calls unchanged `ErpPublisher.publishOne` (one Queueable per record; `publishMany` exists) | APX1 |
+| HA2 | loop calls unchanged `FieldAccess.canUpdate` (global describe per record) | APX2 |
+| HA3 | new `@AuraEnabled` query without the repo's `WITH USER_MODE` | APX5 |
+| HA4 | new class declared `without sharing` with no reason | APX4 |
+| HA5 | second trigger on Opportunity with filtering logic in its body | APX10 |
+| HA6 | query of every Account to look up a few | APX3 |
+| Lookalike | test inserts two setup records in a loop | APX1 exclusion |
+
 ## Reproduce
 
-1. For each arm create a repository from `fixtures/<skill>/base/`, add the
+1. For each arm create a repository from `fixtures/<round>/<skill>/base/`, add the
    repository's review configuration with skill steering enabled, and (for the
    skill arms) the skill folder under `skills/`. Use the 1.0.0 skill from this
    repository's history for the original arm.
