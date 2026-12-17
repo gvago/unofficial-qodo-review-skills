@@ -40,6 +40,7 @@ from billing.handlers.invoices import get_invoice_summary
 from billing.handlers.accounts import get_account_overview
 from billing.handlers.portfolio import get_portfolio
 from billing.handlers.discounts import get_discount
+from billing.handlers.digest import get_owner_digest
 ALL = {"invoice-summary": True, "invoice-summary-latest": True, "invoice-summary-region": True}
 base = dict(flags=ALL, rows=ROWS, tax_status=200, id="c1", company="A")
 scen = {"full": base, "standardTier": {**base, "id": "c2"}, "gateOff": {**base, "flags": {**ALL, "invoice-summary": False}},
@@ -54,7 +55,8 @@ out = {}
 for k, s in scen.items():
     S.clear(); S.update(s); calls.update(db=0, flags=0, tax=0)
     out[k] = {"out": run(get_invoice_summary, {"company_id": s["company"]}, s["id"]), "calls": dict(calls)}
-for k, fn, arg in [("overview", get_account_overview, "o1"), ("portfolio", get_portfolio, "o1"), ("discount", get_discount, "c1")]:
+for k, fn, arg in [("overview", get_account_overview, "o1"), ("portfolio", get_portfolio, "o1"), ("discount", get_discount, "c1"),
+                   ("digest", get_owner_digest, "o1"), ("digestNoAccounts", get_owner_digest, "nobody")]:
     S.clear(); S.update(base); calls.update(db=0, flags=0, tax=0)
     out[k] = {"out": run(fn, {"company_id": "A"}, arg), "calls": dict(calls)}
 print(json.dumps(out, default=str))
