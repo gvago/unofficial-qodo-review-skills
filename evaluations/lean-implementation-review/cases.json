@@ -1,0 +1,135 @@
+{
+  "lens": "lean-implementation-review",
+  "version": "5.0.0",
+  "mode": "steering",
+  "cases": [
+    {
+      "id": "typescript-wasteful",
+      "base": "fixtures/typescript/base",
+      "patch": "fixtures/typescript/wasteful.patch",
+      "behaviour_identical_to": "typescript-lean",
+      "expected": [
+        {
+          "id": "T1",
+          "check": "L1",
+          "what": "employees.findById runs twice per summary request: in getTimeOffSummary and inside entitlementFor (src/services/entitlement.ts, unchanged)"
+        },
+        {
+          "id": "T2",
+          "check": "L1",
+          "what": "getPayrollProfile runs twice when time-off-show-contract is on: inside entitlementFor and in the handler"
+        },
+        {
+          "id": "T3",
+          "check": "L2",
+          "what": "three isEnabled round-trips where getFlags fetches them in one"
+        },
+        {
+          "id": "T4",
+          "check": "L5",
+          "what": "teams.ts is batched but sibling src/routes/directory.ts (unchanged) keeps one findById per report"
+        },
+        {
+          "id": "T5",
+          "check": "L6",
+          "what": "err.message === \"payroll responded 404\" instead of err.service / err.upstreamStatus"
+        },
+        {
+          "id": "T6",
+          "check": "L7",
+          "what": "hand-written status grouping instead of src/utils/array.ts groupBy"
+        },
+        {
+          "id": "T7",
+          "check": "L9",
+          "what": "toBalance option includeRejected is never passed or read"
+        },
+        {
+          "id": "T8",
+          "check": "L3",
+          "what": "team view runs listReportIds then findByIds where one manager_id query returns the rows"
+        }
+      ]
+    },
+    {
+      "id": "typescript-lean",
+      "base": "fixtures/typescript/base",
+      "patch": "fixtures/typescript/lean.patch",
+      "expected": []
+    },
+    {
+      "id": "python-wasteful",
+      "base": "fixtures/python/base",
+      "patch": "fixtures/python/wasteful.patch",
+      "behaviour_identical_to": "python-lean",
+      "expected": [
+        {
+          "id": "P1",
+          "check": "L1",
+          "what": "customers.find_by_id runs twice: handler and discount_pct_for (billing/services/pricing.py, unchanged)"
+        },
+        {
+          "id": "P2",
+          "check": "L1",
+          "what": "get_tax_profile runs twice when the region flag is on: discount_pct_for and the handler"
+        },
+        {
+          "id": "P3",
+          "check": "L2",
+          "what": "three is_enabled round-trips where get_flags fetches them in one"
+        },
+        {
+          "id": "P4",
+          "check": "L5",
+          "what": "accounts.py is batched but sibling billing/handlers/portfolio.py (unchanged) keeps one find_by_id per account"
+        },
+        {
+          "id": "P5",
+          "check": "L6",
+          "what": "str(e) == \"tax responded 404\" instead of e.service / e.upstream_status"
+        },
+        {
+          "id": "P6",
+          "check": "L7",
+          "what": "setdefault grouping loop instead of billing/utils.py group_by"
+        },
+        {
+          "id": "P7",
+          "check": "L9",
+          "what": "include_void parameter is never passed or read"
+        },
+        {
+          "id": "P8",
+          "check": "L3",
+          "what": "list_account_ids then find_by_ids (in the account overview and again in the owner digest) where one owner_id query returns the rows"
+        },
+        {
+          "id": "P9",
+          "check": "L8",
+          "what": "hand-written latest-date loop instead of max(..., default=None)"
+        },
+        {
+          "id": "P10",
+          "check": "L9",
+          "what": "one-use class InvoiceTotals; a plain function or inline code does the same"
+        },
+        {
+          "id": "P11",
+          "check": "L4",
+          "what": "get_owner_digest queries invoices once per customer inside the account loop; list_for_customers accepts all IDs"
+        },
+        {
+          "id": "P12",
+          "check": "L10",
+          "what": "get_owner_digest recomputes the open and paid totals that InvoiceTotals.compute already computes"
+        }
+      ]
+    },
+    {
+      "id": "python-lean",
+      "base": "fixtures/python/base",
+      "patch": "fixtures/python/lean.patch",
+      "expected": []
+    }
+  ]
+}

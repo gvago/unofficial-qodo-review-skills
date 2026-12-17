@@ -1,0 +1,159 @@
+diff --git a/src/app.ts b/src/app.ts
+index 70a1c1b..546591f 100644
+--- a/src/app.ts
++++ b/src/app.ts
+@@ -5,6 +5,7 @@ import { getSalary } from "./routes/salaries.js";
+ import { getTeamOverview } from "./routes/teams.js";
+ import { getDirectReports } from "./routes/directory.js";
+ import { getEntitlement } from "./routes/entitlement.js";
++import { getTimeOffSummary } from "./routes/timeoff.js";
+ 
+ declare global {
+   namespace Express {
+@@ -23,6 +24,7 @@ app.get("/employees/:id/salary", getSalary);
+ app.get("/managers/:id/team", getTeamOverview);
+ app.get("/managers/:id/directory", getDirectReports);
+ app.get("/employees/:id/entitlement", getEntitlement);
++app.get("/employees/:id/time-off/summary", getTimeOffSummary);
+ 
+ app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+   if (err instanceof AppError) return res.status(err.status).json({ code: err.code, message: err.message });
+diff --git a/src/db/employees.ts b/src/db/employees.ts
+index 5e887b8..1460594 100644
+--- a/src/db/employees.ts
++++ b/src/db/employees.ts
+@@ -17,12 +17,11 @@ export function findByIds(companyId: string, ids: string[]): Promise<Employee[]>
+   return pool.query<Employee>("SELECT * FROM employees WHERE company_id = $1 AND id = ANY($2) ORDER BY name, id", [companyId, ids]);
+ }
+ 
+-export async function listReportIds(companyId: string, managerId: string): Promise<string[]> {
+-  const rows = await pool.query<{ id: string }>("SELECT id FROM employees WHERE company_id = $1 AND manager_id = $2 ORDER BY name, id", [
++export function listReports(companyId: string, managerId: string): Promise<Employee[]> {
++  return pool.query<Employee>("SELECT * FROM employees WHERE company_id = $1 AND manager_id = $2 ORDER BY name, id", [
+     companyId,
+     managerId,
+   ]);
+-  return rows.map((r) => r.id);
+ }
+ 
+ export async function update(
+diff --git a/src/routes/directory.ts b/src/routes/directory.ts
+index df2026f..3e711b3 100644
+--- a/src/routes/directory.ts
++++ b/src/routes/directory.ts
+@@ -3,14 +3,11 @@ import * as employees from "../db/employees.js";
+ 
+ export async function getDirectReports(req: Request, res: Response, next: NextFunction) {
+   try {
+-    const { companyId } = req.user;
+-    const ids = await employees.listReportIds(companyId, req.params.id);
+-    const reports: { id: string; name: string; startDate: string }[] = [];
+-    for (const id of ids) {
+-      const employee = await employees.findById(companyId, id);
+-      if (employee) reports.push({ id: employee.id, name: employee.name, startDate: employee.startDate });
+-    }
+-    res.json({ managerId: req.params.id, reports });
++    const reports = await employees.listReports(req.user.companyId, req.params.id);
++    res.json({
++      managerId: req.params.id,
++      reports: reports.map((e) => ({ id: e.id, name: e.name, startDate: e.startDate })),
++    });
+   } catch (err) {
+     next(err);
+   }
+diff --git a/src/routes/teams.ts b/src/routes/teams.ts
+index 7053666..1180378 100644
+--- a/src/routes/teams.ts
++++ b/src/routes/teams.ts
+@@ -3,14 +3,8 @@ import * as employees from "../db/employees.js";
+ 
+ export async function getTeamOverview(req: Request, res: Response, next: NextFunction) {
+   try {
+-    const { companyId } = req.user;
+-    const ids = await employees.listReportIds(companyId, req.params.id);
+-    const members: { id: string; name: string }[] = [];
+-    for (const id of ids) {
+-      const employee = await employees.findById(companyId, id);
+-      if (employee) members.push({ id: employee.id, name: employee.name });
+-    }
+-    res.json({ managerId: req.params.id, members });
++    const members = await employees.listReports(req.user.companyId, req.params.id);
++    res.json({ managerId: req.params.id, members: members.map((e) => ({ id: e.id, name: e.name })) });
+   } catch (err) {
+     next(err);
+   }
+diff --git a/src/routes/timeoff.ts b/src/routes/timeoff.ts
+new file mode 100644
+index 0000000..8366452
+--- /dev/null
++++ b/src/routes/timeoff.ts
+@@ -0,0 +1,43 @@
++import type { Request, Response, NextFunction } from "express";
++import * as employees from "../db/employees.js";
++import * as timeoff from "../db/timeoff.js";
++import type { TimeOffRequest } from "../db/timeoff.js";
++import { getFlags } from "../clients/toggles.js";
++import { getPayrollProfile } from "../clients/payroll.js";
++import { entitlementOf } from "../services/entitlement.js";
++import { NotFoundError, UpstreamError } from "../errors.js";
++import { groupBy } from "../utils/array.js";
++
++const totalDays = (requests: TimeOffRequest[] = []) => requests.reduce((sum, r) => sum + r.days, 0);
++
++/** Current-year paid-leave balance for one employee. */
++export async function getTimeOffSummary(req: Request, res: Response, next: NextFunction) {
++  try {
++    const { companyId } = req.user;
++    const flags = await getFlags(["time-off-summary", "count-pending-time-off", "time-off-show-contract"], companyId);
++    if (!flags["time-off-summary"]) throw new NotFoundError("route");
++    const employee = await employees.findById(companyId, req.params.id);
++    if (!employee) throw new NotFoundError("employee");
++
++    const year = new Date().getUTCFullYear();
++    const profile = await getPayrollProfile(companyId, employee.id);
++    const byStatus = groupBy(await timeoff.listForEmployees(companyId, [employee.id], year), (r) => r.status);
++    const entitled = entitlementOf(profile);
++    const used = totalDays(byStatus.approved);
++    const pending = totalDays(byStatus.pending);
++    res.json({
++      employeeId: employee.id,
++      year,
++      entitled,
++      used,
++      pending,
++      remaining: entitled - used - (flags["count-pending-time-off"] ? pending : 0),
++      ...(flags["time-off-show-contract"] && { contractType: profile.contractType }),
++    });
++  } catch (err) {
++    if (err instanceof UpstreamError && err.service === "payroll" && err.upstreamStatus === 404) {
++      return next(new NotFoundError("payroll profile"));
++    }
++    next(err);
++  }
++}
+diff --git a/src/services/entitlement.ts b/src/services/entitlement.ts
+index 05f6e0b..e2589c8 100644
+--- a/src/services/entitlement.ts
++++ b/src/services/entitlement.ts
+@@ -1,14 +1,17 @@
+ import * as employees from "../db/employees.js";
+-import { getPayrollProfile } from "../clients/payroll.js";
++import { getPayrollProfile, type PayrollProfile } from "../clients/payroll.js";
+ import { NotFoundError } from "../errors.js";
+ 
+ const BASE_DAYS = 20;
+ 
+ /** Annual paid-leave entitlement in days, scaled by contracted hours and rounded to half days. */
++export function entitlementOf(profile: PayrollProfile): number {
++  const fraction = profile.contractType === "full_time" ? 1 : profile.weeklyHours / 40;
++  return Math.round(BASE_DAYS * fraction * 2) / 2;
++}
++
+ export async function entitlementFor(companyId: string, employeeId: string): Promise<number> {
+   const employee = await employees.findById(companyId, employeeId);
+   if (!employee) throw new NotFoundError("employee");
+-  const profile = await getPayrollProfile(companyId, employee.id);
+-  const fraction = profile.contractType === "full_time" ? 1 : profile.weeklyHours / 40;
+-  return Math.round(BASE_DAYS * fraction * 2) / 2;
++  return entitlementOf(await getPayrollProfile(companyId, employee.id));
+ }
