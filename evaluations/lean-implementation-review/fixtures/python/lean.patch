@@ -14,12 +14,36 @@ index 5caadcd..473a041 100644
 -    return {"owner_id": owner_id, "accounts": accounts}
 +    rows = customers.list_accounts(ctx["company_id"], owner_id)
 +    return {"owner_id": owner_id, "accounts": [{"id": c["id"], "name": c["name"]} for c in rows]}
+diff --git a/billing/handlers/digest.py b/billing/handlers/digest.py
+new file mode 100644
+index 0000000..5a40314
+--- /dev/null
++++ b/billing/handlers/digest.py
+@@ -0,0 +1,18 @@
++import datetime
++
++from billing.handlers.invoices import invoice_totals
++from billing.repo import customers, invoices
++from billing.utils import group_by
++
++
++def get_owner_digest(ctx: dict, owner_id: str) -> dict:
++    """Current-year open and paid totals for every account an owner manages."""
++    company_id = ctx["company_id"]
++    year = datetime.date.today().year
++    accounts = customers.list_accounts(company_id, owner_id)
++    rows_by_customer = group_by(invoices.list_for_customers(company_id, [c["id"] for c in accounts], year), lambda r: r["customer_id"])
++    return {
++        "owner_id": owner_id,
++        "year": year,
++        "accounts": [{"id": c["id"], "name": c["name"], **invoice_totals(rows_by_customer.get(c["id"], []))} for c in accounts],
++    }
 diff --git a/billing/handlers/invoices.py b/billing/handlers/invoices.py
 new file mode 100644
-index 0000000..67dc4ff
+index 0000000..fbd3914
 --- /dev/null
 +++ b/billing/handlers/invoices.py
-@@ -0,0 +1,46 @@
+@@ -0,0 +1,53 @@
 +import datetime
 +
 +from billing.clients.flags import get_flags
@@ -29,11 +53,19 @@ index 0000000..67dc4ff
 +from billing.services.pricing import discount_pct_from
 +from billing.utils import group_by
 +
++def invoice_totals(rows: list[dict]) -> dict:
++    by_status = group_by(rows, lambda r: r["status"])
++    return {
++        "open_cents": sum(r["amount_cents"] for r in by_status.get("open", [])),
++        "paid_cents": sum(r["amount_cents"] for r in by_status.get("paid", [])),
++    }
++
++
 +FLAGS = ["invoice-summary", "invoice-summary-latest", "invoice-summary-region"]
 +
 +
 +def get_invoice_summary(ctx: dict, customer_id: str) -> dict:
-+    """Current-year invoice totals for one customer, after the contract discount."""
++    """Current-year invoice totals for one customer; due_cents applies the contract discount."""
 +    company_id = ctx["company_id"]
 +    flags = get_flags(FLAGS, company_id)
 +    if not flags.get("invoice-summary"):
@@ -51,18 +83,17 @@ index 0000000..67dc4ff
 +        raise
 +    discount_pct = discount_pct_from(customer, profile)
 +    rows = invoices.list_for_customers(company_id, [customer["id"]], year)
-+    by_status = group_by(rows, lambda r: r["status"])
-+    open_cents = sum(r["amount_cents"] for r in by_status.get("open", []))
++    totals = invoice_totals(rows)
 +    body = {
 +        "customer_id": customer["id"],
 +        "year": year,
 +        "discount_pct": discount_pct,
-+        "open_cents": open_cents,
-+        "paid_cents": sum(r["amount_cents"] for r in by_status.get("paid", [])),
-+        "due_cents": open_cents * (100 - discount_pct) // 100,
++        **totals,
++        "due_cents": totals["open_cents"] * (100 - discount_pct) // 100,
 +    }
 +    if flags.get("invoice-summary-latest"):
-+        body["latest_issued_on"] = max((r["issued_on"] for r in rows), default=None)
++        latest = max((r["issued_on"] for r in rows), default=None)
++        body["latest_issued_on"] = latest.isoformat() if latest else None
 +    if flags.get("invoice-summary-region"):
 +        body["region"] = profile["region"]
 +    return body

@@ -19,7 +19,7 @@ no real bug for a general reviewer to find. The oracle also counts calls, which
 shows the extra cost (for example 3 DB / 3 flag / 2 HTTP calls per summary
 request against 2 / 1 / 1).
 
-`cases.json` lists the expected findings per case and the check (L1–L9) behind
+`cases.json` lists the expected findings per case and the check (L1–L10) behind
 each.
 
 ## How to run
