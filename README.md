@@ -17,23 +17,34 @@ for customer initiatives. Tune the rules to your codebase and conventions before
 them; any performance figures published by the upstream projects describe those projects,
 not these adaptations.
 
-## How Qodo's skills agent uses these
+## How Qodo review uses these
 
-When enabled, the review pipeline scans these directories at a repo root:
+Qodo review can find these skills in two ways: imported into the workspace's Review
+Standards, or discovered from these directories at a repo root:
 
 ```
 .qodo/skills/  .claude/skills/  .cursor/skills/  .agents/skills/  skills/
 ```
 
-For each `SKILL.md` it reads the frontmatter `description`, decides whether the skill is
-relevant to the PR diff, and, for the ones that pass, applies the skill body's rules to
-the changed code, citing the skill in each finding.
+An imported skill runs in one of two modes:
+
+- **Rules mode**: the skill is split into individual rules and each rule is checked
+  against the change. Fits atomic, mandatory policies.
+- **Steering mode**: the whole `SKILL.md` is available to the review agent, which reads
+  the frontmatter `description` and opens the skill when the change matches. Fits
+  conditional, judgement-based or procedural guidance.
 
 That means a review skill must:
 
-- declare a `description` that reads as a **review lens** (so the relevance filter fires),
-- contain **concrete, checkable rules** the agent can point at a diff span for,
-- assume **no execution**, the agent sees a unified diff, not a live workspace.
+- declare a `description` that reads as a **review lens**: the kind of diff it applies
+  to, the review question it answers, what it flags, and when to skip it,
+- contain **concrete, quotable checks** the agent can cite for a changed line, with
+  steps for finding the evidence,
+- assume **no execution**: the agent can read the repository but cannot run builds,
+  tests, linters or deployments.
+
+To convert an existing skill or ruleset (for example one written for Claude Code or
+Cursor) into this shape, use [`qodo-review-skill-doctor`](skills/qodo-review-skill-doctor/SKILL.md).
 
 ## Available skills
 
@@ -41,8 +52,8 @@ That means a review skill must:
 |-------|---------|
 | [`behavioral-contract-review`](skills/behavioral-contract-review/SKILL.md) | Reviews lifecycle invariants and destructive scope, semantic consistency with shared helpers/APIs, effective regression tests, and prose/code behavior drift. Includes evidence requirements and clean-case exclusions. [Setup guide and example reviews](https://github.com/gvago/unofficial-qodo-review-skills/releases/tag/behavioral-contract-review-v1.0.0). |
 | [`coordinated-config-implementation-review`](skills/coordinated-config-implementation-review/SKILL.md) | Steering lens: inspect linked or same-ticket companion PRs before claiming a cross-repository implementation is missing; retain integration and rollout risks. |
-| [`terraform-review`](skills/terraform-review/SKILL.md) | Flags Terraform/OpenTofu diff issues: identity churn (missing `moved` blocks, `count` index churn), secrets that land in state, unsafe destroy/state ops, version-floor violations, backend antipatterns. Adapted from [antonbabenko/terraform-skill](https://github.com/antonbabenko/terraform-skill) (Apache-2.0). |
-| [`apex-review`](skills/apex-review/SKILL.md) | Flags Salesforce Apex/SOQL diff issues: governor-limit killers (SOQL/DML in loops), missing CRUD/FLS & sharing enforcement, SOQL injection, hardcoded IDs, trigger anti-patterns. Rules derived from the [PMD Apex ruleset](https://github.com/pmd/pmd) (BSD-2). For *writing* SF code, see Salesforce's official [sf-skills](https://github.com/forcedotcom/sf-skills). |
+| [`terraform-review`](skills/terraform-review/SKILL.md) | Flags Terraform/OpenTofu diff issues: identity churn (missing `moved` blocks, `count` index churn), secrets in outputs and state, features above the declared `required_version` floor, unsafe destroy/state ops, hardcoded IDs for managed resources. Written as quotable checks for steering mode. Adapted from [antonbabenko/terraform-skill](https://github.com/antonbabenko/terraform-skill) (Apache-2.0). |
+| [`apex-review`](skills/apex-review/SKILL.md) | Flags Salesforce Apex/SOQL diff issues: governor-limit operations per loop iteration (including through helper classes), missing sharing declarations and access-mode enforcement, SOQL injection, hardcoded IDs, single-record trigger assumptions. Written as quotable checks for steering mode. Rules derived from the [PMD Apex ruleset](https://github.com/pmd/pmd) (BSD-2). For *writing* SF code, see Salesforce's official [sf-skills](https://github.com/forcedotcom/sf-skills). |
 | [`test-scenario-patterns`](skills/test-scenario-patterns/SKILL.md) | Classifies every added or changed test scenario against an approved pattern catalog (TP-01..TP-06) and always emits a `PATTERN-LEDGER` record, so a clean review still states which pattern each scenario matched. Template catalog; replace with your own patterns. |
 | [`clang-format`](skills/clang-format/SKILL.md) | Reviews changed C/C++ formatting against the repository's committed `.clang-format`, cites stable local `CF-*` rule IDs and exact rule text, and does not claim formatter execution. Adapted from [Jamie-BitFlight/claude_skills](https://github.com/Jamie-BitFlight/claude_skills/tree/main/plugins/clang-format/skills/clang-format) (MIT). |
 | [`linux-kernel-review`](skills/linux-kernel-review/SKILL.md) *(suite)* | Linux kernel patch review: one orchestrator plus eight lens skills covering change intent, execution flow, resource lifecycle, locking/concurrency, security, driver/hardware, per-subsystem invariants, and a false-positive/severity gate. Adapted from [Sashiko](https://github.com/sashiko-dev/sashiko)'s review protocol (Apache-2.0) and [masoncl/review-prompts](https://github.com/masoncl/review-prompts) (MIT). See below. |
@@ -84,6 +95,7 @@ These run in your coding agent (Claude Code, Qodo Command) as tasks, not in the 
 
 | Skill | Purpose |
 |-------|---------|
+| [`qodo-review-skill-doctor`](skills/qodo-review-skill-doctor/SKILL.md) | Rewrites an existing skill, rule file or checklist (Claude Code or Cursor skills, `AGENTS.md`/`CLAUDE.md` sections, linter rulesets, or a Qodo review skill that misses findings) into a Qodo review skill: a description that gates on the diff, quotable checks with search steps and consequences, changed-line anchoring for cross-file evidence, exclusions, and a rules-vs-steering recommendation. Includes a linter: `python3 skills/qodo-review-skill-doctor/scripts/lint_review_skill.py --selftest`. Evaluation design and fixtures: [`evaluations/qodo-review-skill-doctor/`](evaluations/qodo-review-skill-doctor/). |
 | [`guideline-distiller`](skills/guideline-distiller/SKILL.md) | Turns a prose style guide or team-conventions doc into atomic, enforceable review rules (one detectable violation per rule), flags conflicting/identical/overlapping rules, and quarantines aspirational prose for human review. |
 | [`toml-portal-migration-audit`](skills/toml-portal-migration-audit/SKILL.md) | Audits a repo's `.pr_agent.toml` against a portal-managed settings map and proposes a removal-only diff so the portal becomes the single source of truth. Unknown keys are marked for deploy-team confirmation, never guessed. |
 | [`qodo-credit-usage-insights`](skills/qodo-credit-usage-insights/SKILL.md) | Answers "where do our Qodo credits go and what should we change?": exports the workspace's usage through the portal billing API (billing owner's API key), then ranks per-repository recommendations (tune Deep effort selection, cut re-review loops via push hygiene and workflow settings, Fast mode or automatic review off), each with an estimated monthly saving and the change to make, plus credit runway and outlier PRs. Read-only, Python stdlib only. Self-tests: `python3 skills/qodo-credit-usage-insights/scripts/analyze_usage.py --selftest` and `python3 skills/qodo-credit-usage-insights/scripts/fetch_usage.py --selftest`. |
