@@ -6,15 +6,18 @@ from billing.errors import UpstreamError
 CUST = {"c1": {"id": "c1", "company_id": "A", "name": "Zeta", "tier": "strategic", "owner_id": "o1"},
         "c2": {"id": "c2", "company_id": "A", "name": "Acme", "tier": "standard", "owner_id": "o1"},
         "x9": {"id": "x9", "company_id": "B", "name": "Beta", "tier": "standard", "owner_id": "o1"}}
-ROWS = [{"status": "open", "amount_cents": 10001, "issued_on": datetime.date(2026, 3, 1)},
-        {"status": "paid", "amount_cents": 5000, "issued_on": datetime.date(2026, 7, 9)},
-        {"status": "void", "amount_cents": 999, "issued_on": datetime.date(2026, 11, 2)},
-        {"status": "open", "amount_cents": 333, "issued_on": datetime.date(2026, 1, 5)}]
+Y = datetime.date.today().year
+ROWS = [{"customer_id": "c1", "year": Y, "status": "open", "amount_cents": 10001, "issued_on": datetime.date(Y, 3, 1)},
+        {"customer_id": "c1", "year": Y, "status": "paid", "amount_cents": 5000, "issued_on": datetime.date(Y, 7, 9)},
+        {"customer_id": "c1", "year": Y, "status": "void", "amount_cents": 999, "issued_on": datetime.date(Y, 11, 2)},
+        {"customer_id": "c1", "year": Y, "status": "open", "amount_cents": 333, "issued_on": datetime.date(Y, 1, 5)},
+        {"customer_id": "c1", "year": Y - 1, "status": "open", "amount_cents": 7777, "issued_on": datetime.date(Y - 1, 12, 30)},
+        {"customer_id": "c2", "year": Y, "status": "open", "amount_cents": 4242, "issued_on": datetime.date(Y, 2, 2)}]
 calls = {}; S = {}
 byname = lambda c: (c["name"], c["id"])
 def query(sql, p):
     calls["db"] += 1
-    if "invoices" in sql: return S["rows"] if p[0] == "A" else []
+    if "invoices" in sql: return [r for r in S["rows"] if r["customer_id"] in p[1] and r["year"] == p[2]] if p[0] == "A" else []
     if "owner_id" in sql:
         rs = sorted([c for c in CUST.values() if c["company_id"] == p[0] and c["owner_id"] == p[1]], key=byname)
         return [{"id": c["id"]} for c in rs] if sql.startswith("SELECT id") else rs

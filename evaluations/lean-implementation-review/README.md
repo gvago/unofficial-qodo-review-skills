@@ -10,8 +10,10 @@ Each language has a base service and two patches that add the same feature:
 - `wasteful.patch` does extra work and adds code it does not need,
 - `lean.patch` does the same job without it.
 
-The two patches are **behaviour-identical**: the oracle runs both against
-mocked database, flag and HTTP services and compares every response and error.
+The two patches are **behaviour-identical**: each oracle runs one patched
+service against mocked database, flag and HTTP services (the mocks return only
+the rows matching the requested company, IDs and year), and `compare.py`
+checks that both patches give the same response or error in every scenario.
 So any finding on the wasteful patch is either a lens finding or noise; there is
 no real bug for a general reviewer to find. The oracle also counts calls, which
 shows the extra cost (for example 3 DB / 3 flag / 2 HTTP calls per summary
@@ -36,15 +38,18 @@ each.
 Oracles:
 
 ```bash
-# Python: apply a patch to a copy of fixtures/python/base, then
-python3 fixtures/python/oracle.py <copy>
+# Python: apply each patch to its own copy of fixtures/python/base, then
+python3 fixtures/python/oracle.py <wasteful-copy> > wasteful.json
+python3 fixtures/python/oracle.py <lean-copy> > lean.json
+python3 fixtures/compare.py wasteful.json lean.json
 
 # TypeScript: apply a patch to a copy of fixtures/typescript/base, compile with tsc to <out>,
 # replace <out>/db/pool.js with:
 #   export const pool = { query: (...a) => globalThis.__pool(...a) };
 # add {"type":"module"} as <out>/package.json, then
-node fixtures/typescript/oracle.mjs <out>
+node fixtures/typescript/oracle.mjs <out> > wasteful.json   # repeat for the lean build
+python3 fixtures/compare.py wasteful.json lean.json
 ```
 
-Run the oracle on both patches and diff the outputs: responses must match,
-call counts may differ.
+`compare.py` fails on any difference in responses or errors and prints the call
+counts, which are expected to differ.

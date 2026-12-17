@@ -9,7 +9,7 @@ const byName = (a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id
 let calls, scen;
 globalThis.__pool = async (sql, p) => {
   calls.db++;
-  if (sql.includes("time_off")) return scen.requests.filter(() => p[0] === "c1");
+  if (sql.includes("time_off")) return p[0] === "c1" ? scen.requests.filter(r => p[1].includes(r.employeeId) && r.year === p[2]) : [];
   if (sql.startsWith("SELECT id") && sql.includes("manager_id")) return Object.values(emp).filter(e => e.companyId === p[0] && e.managerId === p[1]).sort(byName).map(e => ({ id: e.id }));
   if (sql.includes("manager_id")) return Object.values(emp).filter(e => e.companyId === p[0] && e.managerId === p[1]).sort(byName);
   if (sql.includes("ANY")) return p[1].map(id => emp[id]).filter(e => e && e.companyId === p[0]).sort(byName);
@@ -30,7 +30,10 @@ const { getTimeOffSummary } = await import(`${B}/routes/timeoff.js`);
 const { getTeamOverview } = await import(`${B}/routes/teams.js`);
 const { getDirectReports } = await import(`${B}/routes/directory.js`);
 const { getEntitlement } = await import(`${B}/routes/entitlement.js`);
-const reqs = [{ status: "approved", days: 3 }, { status: "pending", days: 1.5 }, { status: "rejected", days: 4 }, { status: "approved", days: 0.5 }];
+const Y = new Date().getUTCFullYear();
+const reqs = [{ employeeId: "e1", year: Y, status: "approved", days: 3 }, { employeeId: "e1", year: Y, status: "pending", days: 1.5 },
+              { employeeId: "e1", year: Y, status: "rejected", days: 4 }, { employeeId: "e1", year: Y, status: "approved", days: 0.5 },
+              { employeeId: "e1", year: Y - 1, status: "approved", days: 9 }, { employeeId: "e2", year: Y, status: "approved", days: 7 }];
 const all = { "time-off-summary": true, "count-pending-time-off": true, "time-off-show-contract": true };
 const base = { flags: all, requests: reqs, payrollStatus: 200, id: "e1" };
 const scenarios = {
