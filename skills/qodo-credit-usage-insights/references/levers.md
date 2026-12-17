@@ -16,28 +16,29 @@ Names in the billing data differ from the names in the portal:
 | `lite` | Fast | lowest |
 | `standard` | Balanced | about 4x Fast |
 | `extended` | Deep | about 2.5x Balanced |
-| `skip` | (Auto skipped the PR) | ~0 |
+| `skip` | (Qodo skipped the PR) | ~0 |
 
-Auto mode lets Qodo pick Fast, Balanced or Deep per PR, and skip trivial ones.
+Review effort mode is an **up to** ceiling, not a fixed mode (there is no separate Auto
+toggle). Fast is always included, and Qodo automatically selects Fast, Balanced, or Deep
+per PR up to the configured ceiling (and skips trivial PRs).
 
 ## `tune_effort_selection`
 
-- **First choice (keep quality):** Keep Review mode on **Auto**. Qodo knows how to pick
-  the effort level per PR, and you can refine when it escalates to Deep using the
-  effort-selection prompt and repository instructions. Inspect recent Deep PRs on this
-  repo to see why Auto escalated (for example, noisy diffs, generated files, or broad
-  instructions) and tighten the guidance so Deep runs on genuinely risky or complex
-  changes rather than routine ones.
+- **First choice (keep quality):** Keep Review effort at **Up to Deep** (the default).
+  Qodo knows how to pick the effort level per PR up to that ceiling, and you can refine
+  when it escalates to Deep using the effort-selection prompt and repository instructions.
+  Inspect recent Deep PRs on this repo to see why Qodo escalated (for example, noisy
+  diffs, generated files, or broad instructions) and tighten the guidance so Deep runs on
+  genuinely risky or complex changes rather than routine ones.
 - **Estimated saving:** The number reported by the analyzer is a **scenario estimate**
   priced from observed Balanced averages (as if every Deep run had run at Balanced), not
   a guaranteed upper bound. Because Deep and Balanced PRs often differ in size and
   complexity, actual savings from prompt refinement or tier changes can be lower or
   higher than that estimate.
 - **Fallback only (low-risk repos):** Only if the repo's owners confirm they do not rely
-  on Deep findings, set **Auto** with the effort range's upper bound at **Balanced**
-  (`review_effort_range`, upper = `balanced`). Auto keeps skipping trivial PRs and
-  picking Fast for small ones. Avoid fixed **Balanced**, which turns off Fast and Skip
-  and can cost more on small PRs.
+  on Deep findings, lower the Review effort ceiling to **Up to Balanced**
+  (`review_effort_range`, upper = `balanced`). Qodo still skips trivial PRs and picks
+  Fast for small ones, and never escalates to Deep.
 - **Trade-off:** Hard-capping depth removes Deep's deeper cross-codebase analysis. Keep
   Deep available on security-sensitive and core services.
 
@@ -61,6 +62,8 @@ pushes instead.
 - **Give full PR context on the first push:** Include the **ticket link**, spec/intent,
   and for multi-repo work the cross-repo intent plus related PRs and branches in other
   repos. Missing context drives false positives and extra re-review rounds.
+- **Avoid scope creep during fix rounds:** Follow **Triaging findings without scope
+  creep** below so out-of-scope additions don't balloon a PR into extra review cycles.
 - **Mostly requested:** When people or coding agents invoke `/agentic_review` after every
   small edit, apply the same batching rule: finish all fixes from the round, then request
   one re-review.
@@ -76,9 +79,9 @@ pushes instead.
 
 ## `fast_or_auto_review_off`
 
-- **Setting:** for that repository, set **Review effort mode** to **Fast**, or set the
-  **Code review trigger** to **Manual only** and request reviews on demand with
-  `/agentic_review`.
+- **Setting:** for that repository, lower the **Review effort mode** ceiling to **Fast**,
+  or set the **Code review trigger** to **Manual only** and request reviews on demand
+  with `/agentic_review`.
 - Fast only saves when the repo isn't already mostly Fast (`already_fast`) and the
   estimate (`fast_mode_monthly_credit_change`) is negative. A positive value means
   Fast would cost more.
@@ -87,6 +90,22 @@ pushes instead.
 - These repos usually hold config, manifests, or bot-generated changes. Confirm with
   the repo's owners that nobody relies on their reviews before turning automatic review
   off.
+
+## Triaging findings without scope creep
+
+Code review often surfaces valid improvements outside the original PRD or spec, and
+blindly implementing everything in the same PR expands scope (new logic, new functions,
+new tests), introduces new edge cases, and drives extra review rounds. Deferral is never
+the default response to review findings; follow this rule:
+
+- **Fix in this PR:** correctness bugs, security issues and security hardening,
+  data-integrity issues, broken edge cases in the changed behavior, and regressions.
+- **Defer only with human sign-off and a recorded follow-up ticket or PR:** out-of-scope
+  new capabilities, optional ergonomics, or broader refactors outside the agreed PRD/spec
+  that do not leave the current change defective or insecure.
+- **Trivial documentation/cosmetic nits or ambiguous items:** fix in the current batch if
+  trivial, or ask a human before deferring. Coding agents must never self-defer review
+  findings without explicit human confirmation.
 
 ## Outlier PRs
 

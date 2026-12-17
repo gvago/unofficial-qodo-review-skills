@@ -85,10 +85,11 @@ ranked list of changes, the estimated saving of each, and where to make it.
    - **`tune_effort_selection`:** Present the calculated saving as a rough scenario
      estimate based on observed Balanced averages (as if every Deep run ran at Balanced),
      not a guaranteed upper bound: actual savings from prompt refinement or tier changes
-     may be lower or higher depending on PR size and complexity. Recommend keeping
-     **Auto** and refining the effort-selection prompt and repo instructions first so
-     Qodo picks Deep for high-risk changes. Only mention lowering the effort ceiling to
-     Balanced as a fallback for low-risk repos where the team confirms Deep isn't needed.
+     may be lower or higher depending on PR size and complexity. Recommend keeping Review
+     effort at **Up to Deep** (the default) and refining the effort-selection prompt and
+     repo instructions first so Qodo picks Deep for high-risk changes. Only mention
+     lowering the ceiling to **Up to Balanced** as a fallback for low-risk repos where
+     the team confirms Deep isn't needed.
    - **`cut_re_review_loops`:** Do not recommend turning **Review every push** off.
      Recommend fixing push hygiene instead: have coding agents and developers batch all
      fixes from a round and verify/review them locally before pushing once, provide full
@@ -97,6 +98,15 @@ ranked list of changes, the estimated saving of each, and where to make it.
      **Published PRs** avoids the draft-opening review, but with **Review every push**
      enabled, later pushes to a draft PR are still reviewed; teams wanting fewer draft
      reviews should hold pushes locally until ready.
+   - **Triage findings against the PRD/spec (see `references/levers.md`):** Deferral is
+     never the default. Always fix correctness bugs, security issues and security
+     hardening, data-integrity issues, broken edge cases in the changed behavior, and
+     regressions in the current PR. Defer out-of-scope new capabilities, optional
+     ergonomics, or broader refactors only when they do not leave the current change
+     defective or insecure, and only with explicit human sign-off plus a recorded
+     follow-up ticket or PR. For trivial documentation/cosmetic nits or anything
+     ambiguous, fix in the current batch or ask a human; coding agents must never
+     self-defer review findings.
    - **`fast_or_auto_review_off`:** Don't recommend turning a repo off on the numbers
      alone. This means "cheap, high-volume, little Deep review". Suggest Fast mode first
      only when `fast_mode_monthly_credit_change` is negative (a saving). If the repo is

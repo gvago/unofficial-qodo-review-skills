@@ -276,6 +276,8 @@ def report(ins, usd):
                 extra = (f" Turning automatic review off saves at most {money(r['monthly_credits_if_off'])} "
                          f"(its automatic runs), less any reviews people then request by hand.")
         saved = "unknown" if r["monthly_credits_saved"] is None else money(r["monthly_credits_saved"])
+        if r["action"] == "tune_effort_selection" and r["monthly_credits_saved"] is not None:
+            saved += " (Balanced-ceiling scenario)"
         out.append(f"| {r['repository']} | {ACTION_TEXT[r['action']]} | {saved} | {r['why']}{extra} |")
     out += ["", "## Repositories by spend", "",
             "| Repository | Share | Credits / month | PRs | Reviews / PR | Credits / PR | Deep share | Re-review share |", "|---|---|---|---|---|---|---|---|"]
@@ -371,7 +373,7 @@ def selftest():
     assert ins["totals"]["local_review_credits"] == 50
     assert "persons" not in ins and "a@b.c" not in json.dumps(ins) and ins["person_attribution_share"] == 0.1
     text = report(ins, 0.01)
-    assert "Tune Deep effort selection" in text and "unknown" in text and "less any reviews people then request" in text
+    assert "Tune Deep effort selection" in text and "Balanced-ceiling scenario" in text and "unknown" in text and "less any reviews people then request" in text
     # Unknown savings sort last.
     assert ins["recommendations"][-1]["monthly_credits_saved"] is None
 
