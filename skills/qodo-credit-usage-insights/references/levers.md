@@ -62,12 +62,8 @@ pushes instead.
 - **Give full PR context on the first push:** Include the **ticket link**, spec/intent,
   and for multi-repo work the cross-repo intent plus related PRs and branches in other
   repos. Missing context drives false positives and extra re-review rounds.
-- **Triage findings against the PRD/spec to avoid scope creep:** Code review often
-  surfaces legitimate edge cases outside the original plan. Blindly implementing every
-  finding in the same PR expands scope (new logic, new functions, new tests), introduces
-  new edge cases, and drives extra review rounds. Keep quality high, fix in-scope defects
-  now, and deliberately defer out-of-scope edge cases or broader refactors to a follow-up
-  PR, stacked PR, or ticket.
+- **Avoid scope creep during fix rounds:** Follow **Triaging findings without scope
+  creep** below so out-of-scope additions don't balloon a PR into extra review cycles.
 - **Mostly requested:** When people or coding agents invoke `/agentic_review` after every
   small edit, apply the same batching rule: finish all fixes from the round, then request
   one re-review.
@@ -94,6 +90,22 @@ pushes instead.
 - These repos usually hold config, manifests, or bot-generated changes. Confirm with
   the repo's owners that nobody relies on their reviews before turning automatic review
   off.
+
+## Triaging findings without scope creep
+
+Code review often surfaces valid improvements outside the original PRD or spec, and
+blindly implementing everything in the same PR expands scope (new logic, new functions,
+new tests), introduces new edge cases, and drives extra review rounds. Deferral is never
+the default response to review findings; follow this rule:
+
+- **Fix in this PR:** correctness bugs, security issues and security hardening,
+  data-integrity issues, broken edge cases in the changed behavior, and regressions.
+- **Defer only with human sign-off and a recorded follow-up ticket or PR:** out-of-scope
+  new capabilities, optional ergonomics, or broader refactors outside the agreed PRD/spec
+  that do not leave the current change defective or insecure.
+- **Trivial documentation/cosmetic nits or ambiguous items:** fix in the current batch if
+  trivial, or ask a human before deferring. Coding agents must never self-defer review
+  findings without explicit human confirmation.
 
 ## Outlier PRs
 
