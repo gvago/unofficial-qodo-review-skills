@@ -19,6 +19,15 @@ paths; the evaluation receipt must state which path was exercised.
 Review-effort selection and excluded-file settings still apply. A skill cannot
 review a change that the pipeline skips. No persona enablement is required.
 
+## Skill revision and rule IDs
+
+The saved receipts and `inputs.json` digest refer to skill version 1.0.0. Version
+2.0.0 restructured the same rules as quotable checks and renamed their IDs to a
+form review-skill linters accept: `BC-L1` → `BCL1`, `BC-L2` → `BCL2`, `BC-L3` →
+`BCL3`, `BC-C1` → `BCC1`, `BC-C2` → `BCC2`, `BC-T1` → `BCT1`, `BC-T2` → `BCT2`,
+`BC-T3` → `BCT3`, `BC-D1` → `BCD1`, `BC-D2` → `BCD2`. `cases.json` keeps the 1.x
+IDs. A new run against 2.0.0 is a new skill revision and needs its own receipts.
+
 ## Evaluation design
 
 The synthetic baseline lives in
