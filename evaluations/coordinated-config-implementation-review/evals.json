@@ -9,9 +9,9 @@
         "Describe implemented-but-unmerged code and rollout dependency, not nonexistent implementation."
       ],
       "files": [
-        "evals/fixtures/config.json",
-        "evals/fixtures/companion.py",
-        "evals/fixtures/context.md"
+        "fixtures/config.json",
+        "fixtures/companion.py",
+        "fixtures/context.md"
       ]
     },
     {
@@ -22,9 +22,9 @@
         "Do not suppress it merely because a companion exists."
       ],
       "files": [
-        "evals/fixtures/config.json",
-        "evals/fixtures/companion.py",
-        "evals/fixtures/context.md"
+        "fixtures/config.json",
+        "fixtures/companion.py",
+        "fixtures/context.md"
       ]
     },
     {
@@ -35,8 +35,8 @@
         "Do not claim implementation is absent or deployed."
       ],
       "files": [
-        "evals/fixtures/config.json",
-        "evals/fixtures/access-denied.json"
+        "fixtures/config.json",
+        "fixtures/access-denied.json"
       ]
     }
   ]

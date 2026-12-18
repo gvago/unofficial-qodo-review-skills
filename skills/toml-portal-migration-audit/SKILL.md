@@ -1,11 +1,11 @@
 ---
 name: toml-portal-migration-audit
-description: Use when a repo still has a .pr_agent.toml and Qodo settings are managed in the portal, or when a portal setting change has no effect. Audits every toml key against the portal-managed key map and proposes the exact minimal removal diff so the portal becomes the single source of truth. Run it before touching any Qodo config.
+description: "Use when a repo still has a .pr_agent.toml and Qodo settings are managed in the portal, or when a portal setting change has no effect. Audits every toml key against the portal-managed key map and proposes the exact minimal removal diff so the portal becomes the single source of truth. Run it before touching any Qodo config. Not for applying, committing or pushing the diff, for config files other than the root .pr_agent.toml, or for reviewing a pull request."
 license: Apache-2.0
 metadata:
   author: gvago
   variant: workflow
-  version: 1.0.0
+  version: 2.0.0
 ---
 
 # toml-portal-migration-audit

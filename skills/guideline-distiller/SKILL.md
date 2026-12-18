@@ -1,21 +1,20 @@
 ---
 name: guideline-distiller
-description: "Use when asked to convert, distill, or restructure a prose coding guideline, style guide, review checklist, or team-conventions markdown file into atomic enforceable review rules for the Qodo portal, or when prose guidelines are catching too few violations in review."
+description: "Use when asked to convert, distill, or restructure a prose coding guideline, style guide, review checklist, or team-conventions markdown file into atomic enforceable review rules for the Qodo portal, or when prose guidelines are catching too few violations in review. Runs in a coding agent and writes one new rules file for a person to review. Not for reviewing a pull request, and not for editing or deleting the source document."
 license: Apache-2.0
 metadata:
   author: gvago
   variant: workflow
-  version: 1.0.0
+  version: 2.0.0
 ---
 
 # guideline-distiller
 
 Turn a prose guideline document into atomic, enforceable review rules. The
 Qodo portal ingests markdown guideline files from the repo into structured
-rules, but prose enforces poorly: in a real measurement only 7 of 18 planted
-violations were caught with prose guidelines, while atomic rules (exactly one
-detectable violation per entry) reach reliable enforcement. This skill is the
-transformation step between the two.
+rules, and prose statements are harder to enforce than atomic rules (exactly
+one detectable violation per entry). This skill is the transformation step
+between the two.
 
 Read `references/atomic-rule-checklist.md` before splitting statements; it
 defines what makes a rule atomic and detectable, with worked examples.
