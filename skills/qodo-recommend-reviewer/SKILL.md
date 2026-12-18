@@ -1,6 +1,6 @@
 ---
 name: qodo-recommend-reviewer
-description: "Use when asked to recommend, suggest, or auto-assign a PR reviewer from past PR history, or to set up a CI job that requests a reviewer based on who has changed the same files before, using Qodo's indexed merged-PR history."
+description: "Use when asked to recommend, suggest, or auto-assign a PR reviewer from past PR history, or to set up a CI job that requests a reviewer based on who has changed the same files before, using Qodo's indexed merged-PR history. Not for reviewing the code in a pull request."
 license: Apache-2.0
 metadata:
   author: gvago

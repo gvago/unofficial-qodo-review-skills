@@ -1,6 +1,6 @@
 ---
 name: qodo-credit-usage-insights
-description: Use when a Qodo admin asks where their review credits go, why usage spiked, how long their credits will last, or how to cut Qodo spend without hurting review quality. Exports the workspace's credit usage through the portal's billing API, then ranks per-repository recommendations (tune Deep effort selection, cut re-review loops via push hygiene and workflow settings, Fast mode or automatic review off), each with an estimated monthly saving and the change to make. Read-only.
+description: "Use when a Qodo admin asks where their review credits go, why usage spiked, how long their credits will last, or how to cut Qodo spend without hurting review quality. Exports the workspace's credit usage through the portal's billing API, then ranks per-repository recommendations (tune Deep effort selection, cut re-review loops via push hygiene and workflow settings, Fast mode or automatic review off), each with an estimated monthly saving and the change to make. Read-only. Not for reviewing pull requests or changing portal settings."
 license: Apache-2.0
 metadata:
   author: gvago

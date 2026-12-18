@@ -1,9 +1,10 @@
 ---
 name: qodo-calibrate-rules
-description: Calibrate the severity of every active Qodo rule across the workspace as one reviewable, reversible batch — export the active rules, propose a severity per rule from a fixed rubric, let the workspace admin approve or override each row, apply only what was approved, re-read the workspace to confirm it took, and revert the whole run from its receipt if asked — using the qodo CLI's managed rules tools. Use on "calibrate our rule severities", "recalibrate our rules", "recalibrate our review standards", "re-level the rules", "too many rules are errors", "bulk severity review", "which rules should be errors vs warnings", and afterwards on "did the severity changes actually take", "check the workspace matches the receipt", "undo the calibration", "roll back that severity run"; skip changing one rule's severity or any single-rule edit (use qodo-manage-standards), reading or applying rules while coding (use qodo-get-rules), and anything that isn't workspace-wide severity calibration.
+description: "Calibrate the severity of every active Qodo rule across the workspace as one reviewable, reversible batch — export the active rules, propose a severity per rule from a fixed rubric, let the workspace admin approve or override each row, apply only what was approved, re-read the workspace to confirm it took, and revert the whole run from its receipt if asked — using the qodo CLI's managed rules tools. Use on \"calibrate our rule severities\", \"recalibrate our rules\", \"recalibrate our review standards\", \"re-level the rules\", \"too many rules are errors\", \"bulk severity review\", \"which rules should be errors vs warnings\", and afterwards on \"did the severity changes actually take\", \"check the workspace matches the receipt\", \"undo the calibration\", \"roll back that severity run\". Not for changing one rule's severity or any single-rule edit (use qodo-manage-standards), reading or applying rules while coding (use qodo-get-rules), or anything that isn't workspace-wide severity calibration."
 owner: Qodo
 metadata:
   vendor: qodo
+  variant: workflow
   version: "0.8.0"
   recommended: "false"
   package: "qodo-standards"
