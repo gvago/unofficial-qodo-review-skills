@@ -397,6 +397,8 @@ class GateBehaviour(unittest.TestCase):
         self.assertIn("concatenate", self.r.record(partial).stderr)
         corrupt = dict(page, sha256="0" * 64)
         self.assertIn("sha256", self.r.record(corrupt).stderr)
+        no_digest = {k: v for k, v in page.items() if k != "sha256"}
+        self.assertIn("sha256", self.r.record(no_digest).stderr)
 
     def test_record_fails_when_post_check_fails_for_other_reasons(self):
         f = self.r.tmp / "result.json"
@@ -407,7 +409,7 @@ class GateBehaviour(unittest.TestCase):
         try:
             os.chdir(self.r.work)
             gate.evaluate = boom
-            with self.assertRaises(gate.GateError):
+            with self.assertRaisesRegex(gate.GateError, "git exploded"):
                 gate.cmd_record(types.SimpleNamespace(result_file=str(f), operation_id=None))
         finally:
             gate.evaluate = old_eval

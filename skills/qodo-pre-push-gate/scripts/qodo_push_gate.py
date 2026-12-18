@@ -257,8 +257,8 @@ def unwrap_result(data: Any) -> Any:
             raise GateError("this MCP result has more than one chunk: concatenate every page's chunk in order, "
                             "check the sha256, save the joined text, then record --result-file")
         digest = data.get("sha256")
-        if digest and hashlib.sha256(data["chunk"].encode("utf-8")).hexdigest() != digest:
-            raise GateError("MCP result chunk does not match its sha256; fetch it again")
+        if not digest or hashlib.sha256(data["chunk"].encode("utf-8")).hexdigest() != digest:
+            raise GateError("MCP result chunk is missing its sha256 or does not match it; save the page as returned")
         try:
             data = json.loads(data["chunk"])
         except ValueError:
