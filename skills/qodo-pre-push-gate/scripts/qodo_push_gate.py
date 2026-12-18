@@ -32,7 +32,7 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 GATE_NAME = "qodo-push-gate"
 RECEIPT_DIR = "qodo-push-gate"  # under `git rev-parse --git-common-dir`
 CONFIG_FILE = Path(".qodo") / "push-gate.json"
@@ -126,6 +126,7 @@ def not_on_remote(root: str, rev: str, remote: Optional[str], remote_sha: Option
     since the last fetch is still trusted: a known, documented limitation."""
     args = ["rev-list", rev, "--not"]
     if remote:
+        require_same_push_and_fetch_url(root, remote)
         args.append(f"--remotes={remote}")
     if not is_zero(remote_sha) and resolve(root, remote_sha):
         args.append(remote_sha)
@@ -150,7 +151,9 @@ def find_receipt(root: str, sha: str, cfg: Dict[str, Any]) -> Tuple[Optional[Dic
 
 def blocking_findings(receipt: Dict[str, Any], cfg: Dict[str, Any]) -> List[Dict[str, Any]]:
     levels = set(cfg["block_on_action_levels"])
-    return [f for f in receipt.get("open_findings", []) if f.get("action_level") in levels]
+    # A finding whose level the result did not report counts as blocking whenever any level blocks.
+    return [f for f in receipt.get("open_findings", [])
+            if f.get("action_level") in levels or (levels and not f.get("action_level"))]
 
 
 def evaluate(root: str, sha: str, remote: Optional[str] = "origin", remote_sha: Optional[str] = None) -> Tuple[bool, str]:
@@ -422,6 +425,18 @@ def push_needs_gate(args: List[str]) -> bool:
     return True
 
 
+def require_same_push_and_fetch_url(root: str, remote: str) -> None:
+    """Tracking refs describe the fetch server. If the remote pushes somewhere else, they say
+    nothing about what the push server has, so refuse rather than trust them."""
+    fetch = set(git(["remote", "get-url", "--all", remote], root, check=False).split())
+    push = set(git(["remote", "get-url", "--push", "--all", remote], root, check=False).split())
+    if fetch and push and fetch != push:
+        raise GateError(
+            f"remote {remote!r} pushes to a different URL than it fetches from, so the gate cannot tell "
+            "which commits the push server already has. Add the push server as its own remote, "
+            "`git fetch` it, and push to that remote")
+
+
 def remote_name_for(root: str, remote: str, names: Optional[List[str]] = None) -> str:
     """Map a push URL back to a configured remote with that URL, so its tracking refs apply."""
     names = names if names is not None else git(["remote"], root).split()
@@ -435,7 +450,7 @@ def remote_name_for(root: str, remote: str, names: Optional[List[str]] = None) -
     return remote
 
 
-PUSH_OPTS_WITH_ARG = {"-o", "--push-option", "--repo", "--receive-pack", "--exec", "--signed"}
+PUSH_OPTS_WITH_ARG = {"-o", "--push-option", "--repo", "--receive-pack", "--exec"}  # --signed[=x] is one token
 
 
 def bypass_attempt(push: Dict[str, Any]) -> Optional[str]:
@@ -446,6 +461,29 @@ def bypass_attempt(push: Dict[str, Any]) -> Optional[str]:
     if any("hookspath" in o.lower() for o in push.get("git_opts", [])):
         return "overriding core.hooksPath disables the git pre-push gate"
     return None
+
+
+def expand_pattern(root: str, pattern: str) -> List[str]:
+    """Refs matching a refspec source with one `*`, as git push expands it."""
+    full = pattern if pattern.startswith("refs/") else f"refs/heads/{pattern}"
+    prefix, _, suffix = full.partition("*")
+    refs = git(["for-each-ref", "--format=%(refname)", prefix.rsplit("/", 1)[0] or "refs/"], root).split()
+    return [r for r in refs if r.startswith(prefix) and r.endswith(suffix) and len(r) > len(prefix) + len(suffix) - 1]
+
+
+def default_push_specs(root: str, remote: str) -> List[str]:
+    """What a bare `git push [remote]` sends: remote.<name>.push, else push.default."""
+    configured = git(["config", "--get-all", f"remote.{remote}.push"], root, check=False).split()
+    if configured:
+        return configured
+    mode = git(["config", "--get", "push.default"], root, check=False).strip() or "simple"
+    if mode == "nothing":
+        return []
+    if mode == "matching":  # every local branch that already exists on the remote
+        tracked = set(git(["for-each-ref", "--format=%(refname:lstrip=3)", f"refs/remotes/{remote}"], root).split())
+        return [b for b in git(["for-each-ref", "--format=%(refname:short)", "refs/heads"], root).split()
+                if b in tracked]
+    return ["HEAD"]  # simple, current, upstream
 
 
 def push_targets(root: str, args: List[str]) -> Tuple[str, List[Tuple[str, str]]]:
@@ -470,10 +508,14 @@ def push_targets(root: str, args: List[str]) -> Tuple[str, List[Tuple[str, str]]
     remote = remote_name_for(root, remote)
     specs = positionals[1:]
     sources: List[str] = []
-    if flags & {"--all", "--branches", "--mirror"}:
+    if "--mirror" in flags:
+        sources += git(["for-each-ref", "--format=%(refname)", "refs/"], root).split()
+    if flags & {"--all", "--branches"}:
         sources += git(["for-each-ref", "--format=%(refname)", "refs/heads"], root).split()
-    if flags & {"--tags", "--mirror"}:
+    if "--tags" in flags:
         sources += git(["for-each-ref", "--format=%(refname)", "refs/tags"], root).split()
+    if not specs and not flags & {"--all", "--branches", "--mirror", "--tags"}:
+        specs = default_push_specs(root, remote)
     j = 0
     while j < len(specs):
         spec = specs[j].lstrip("+")
@@ -482,11 +524,11 @@ def push_targets(root: str, args: List[str]) -> Tuple[str, List[Tuple[str, str]]
             j += 2
             continue
         src = spec.split(":", 1)[0]
-        if src:  # an empty source is a deletion
+        if "*" in src:
+            sources += expand_pattern(root, src)
+        elif src:  # an empty source is a deletion
             sources.append(src)
         j += 1
-    if not specs and not flags & {"--all", "--branches", "--mirror", "--tags"}:
-        sources.append("HEAD")
     targets = []
     for src in dict.fromkeys(sources):
         sha = resolve(root, src)
@@ -544,8 +586,8 @@ def deny_reason(message: str, root: Optional[str]) -> str:
     where = f" in {root}" if root else ""
     return (
         f"Qodo pre-push gate blocked this push{where}: {message}.\n"
-        "Required before pushing: use the qodo-review skill to review the commits being pushed "
-        "(base = merge base with the target branch, with honest session context). When the review "
+        "Required before pushing: use the qodo-review skill to review the commits being pushed, with its "
+        "defaults: no --fast or --deep (the backend picks the effort) and honest session context. When the review "
         "completes, assess its findings, then record it with:\n"
         f"  python3 \"{script}\" record <operation-id>\n"
         f"(or `record --result-file <saved-result.json>` for a synchronous review). Run record as its own "
@@ -599,6 +641,11 @@ def cmd_git_pre_push(args: argparse.Namespace) -> int:
     remote = remote_name_for(root, args.remote, names) if args.remote else None
     if remote not in names:
         remote = None  # an unknown URL: only the destination tip git reports counts
+    else:
+        try:
+            require_same_push_and_fetch_url(root, remote)
+        except GateError:
+            remote = None  # tracking refs describe another server: trust only the tip git reports
     failures = []
     for line in sys.stdin.read().splitlines():
         parts = line.split()
@@ -812,9 +859,9 @@ def cmd_install(args: argparse.Namespace) -> int:
     return 0
 
 
-def project_agents_still_gated(root: str) -> List[str]:
+def agents_still_gated(scope: str, root: Optional[str]) -> List[str]:
     return [a for a in ("claude", "codex", "antigravity")
-            if gate_present(a, _load_json(agent_config_path(a, "project", root)))]
+            if gate_present(a, _load_json(agent_config_path(a, scope, root)))]
 
 
 def cmd_uninstall(args: argparse.Namespace) -> int:
@@ -837,11 +884,19 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
     if root:
         hook = git_hook_path(root)
         if hook.exists() and git_hook_is_ours(hook):
-            if project_agents_still_gated(root):
+            if agents_still_gated("project", root):
                 print(f"git: kept {hook}; other agents in this project still use the gate")
             else:
                 hook.unlink()
                 print(f"git: removed {hook}")
+    script = script_destination(args.scope, root)
+    if script.exists() and not agents_still_gated(args.scope, root):
+        script.unlink()
+        try:
+            script.parent.rmdir()  # only if empty
+        except OSError:
+            pass
+        print(f"gate script: removed {script}")
     return 0
 
 

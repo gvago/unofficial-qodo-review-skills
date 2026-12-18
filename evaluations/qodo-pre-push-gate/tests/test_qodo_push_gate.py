@@ -254,6 +254,44 @@ class GateBehaviour(unittest.TestCase):
         sh(["git", "tag", "old", "origin/main"], self.r.work)  # a commit the remote has
         self.assertEqual(self.hook("claude", claude_payload("git push --tags", self.r.work)).stdout, "")
 
+    def deny(self, cmd):
+        out = self.hook("claude", claude_payload(cmd, self.r.work)).stdout
+        return json.loads(out)["hookSpecificOutput"]["permissionDecisionReason"] if out else None
+
+    def test_signed_flag_does_not_swallow_the_remote(self):
+        root = str(self.r.work)
+        remote, targets = gate.push_targets(root, ["--signed", "origin", "main"])
+        self.assertEqual((remote, [l for l, _ in targets]), ("origin", ["main"]))
+
+    def test_split_push_and_fetch_url_refused(self):
+        sh(["git", "checkout", "-q", "main"], self.r.work)  # main is on the fetch server
+        sh(["git", "init", "-q", "--bare", str(self.r.tmp / "push.git")], self.r.tmp)
+        sh(["git", "remote", "set-url", "--push", "origin", str(self.r.tmp / "push.git")], self.r.work)
+        self.assertIn("pushes to a different URL", self.deny("git push origin main"))
+
+    def test_bare_push_follows_remote_push_config(self):
+        sh(["git", "checkout", "-q", "main"], self.r.work)  # HEAD alone would be allowed
+        self.assertIsNone(self.deny("git push"))
+        sh(["git", "config", "remote.origin.push", "refs/heads/feature:refs/heads/feature"], self.r.work)
+        self.assertIn("feature", self.deny("git push"))
+
+    def test_bare_push_matching_mode_checks_existing_remote_branches(self):
+        sh(["git", "push", "-q", "origin", "main:feature"], self.r.work)  # feature exists remotely, behind local
+        sh(["git", "fetch", "-q", "origin"], self.r.work)
+        sh(["git", "checkout", "-q", "main"], self.r.work)
+        sh(["git", "config", "push.default", "matching"], self.r.work)
+        self.assertIn("feature", self.deny("git push origin"))
+
+    def test_mirror_includes_custom_refs(self):
+        sh(["git", "update-ref", "refs/custom/x", "HEAD"], self.r.work)
+        _, targets = gate.push_targets(str(self.r.work), ["--mirror", "origin"])
+        self.assertIn("refs/custom/x", [l for l, _ in targets])
+
+    def test_wildcard_refspec_expands(self):
+        self.assertIn("refs/heads/feature", self.deny("git push origin 'refs/heads/*:refs/heads/*'"))
+        self.r.record(self.r.result())
+        self.assertIsNone(self.deny("git push origin 'refs/heads/*:refs/heads/*'"))
+
     def test_pushing_other_branch_is_checked(self):
         sh(["git", "checkout", "-q", "main"], self.r.work)  # main is already on origin
         out = self.hook("claude", claude_payload("git push origin feature", self.r.work)).stdout
@@ -311,6 +349,15 @@ class GateBehaviour(unittest.TestCase):
         self.assertIn("block pushing", st.stdout)
         info = dict(finding, id="f2", action_level="informational")
         self.assertEqual(self.r.record(self.r.result(findings=[info])).returncode, 0)
+
+    def test_open_finding_without_details_blocks_when_policy_blocks(self):
+        (self.r.work / ".qodo").mkdir()
+        (self.r.work / ".qodo" / "push-gate.json").write_text(json.dumps({"block_on_action_levels": ["action_required"]}))
+        sh(["git", "add", "-A"], self.r.work)
+        sh(["git", "commit", "-q", "-m", "config"], self.r.work)
+        res = self.r.result()
+        res["finding_state"]["introduced"] = ["ghost"]  # reported open, no details in findings[]
+        self.assertEqual(self.r.record(res).returncode, 3)
 
     def test_record_by_operation_id_uses_qodo_status(self):
         fake = self.r.tmp / "qodo"
@@ -434,8 +481,10 @@ class Installer(unittest.TestCase):
         hook = self.r.work / ".git" / "hooks" / "pre-push"
         self.r.run(["uninstall", "--agent", "claude"], env=self.env)
         self.assertTrue(hook.exists())
+        self.assertTrue((self.r.work / ".qodo" / "push-gate" / "qodo_push_gate.py").exists())
         self.r.run(["uninstall", "--agent", "codex"], env=self.env)
         self.assertFalse(hook.exists())
+        self.assertFalse((self.r.work / ".qodo" / "push-gate").exists())  # last agent gone: script removed
 
     def test_codex_and_antigravity_files(self):
         self.assertEqual(self.r.run(["install", "--agent", "codex", "--agent", "antigravity"], env=self.env).returncode, 0)

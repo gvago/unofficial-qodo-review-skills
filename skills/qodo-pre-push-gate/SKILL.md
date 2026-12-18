@@ -4,7 +4,7 @@ description: Use when a team wants Qodo local review to run automatically before
 license: Apache-2.0
 metadata:
   variant: workflow
-  version: "1.1.0"
+  version: "1.2.0"
   requires: "Qodo CLI 2.x with `qodo review`, the qodo-review skill, git, python3 (3.8+)"
 ---
 
@@ -88,7 +88,7 @@ If open blockers must stop the push, set `block_on_action_levels` to `["action_r
 
 ## Known limitations
 
-- **Tracking refs.** The gate treats commits already on the remote's tracking refs, as of the last fetch, as "not new work". A remote branch deleted or rewound since then is still trusted. So is a remote whose push URL differs from its fetch URL: the fetch server's commits count as present. The git backstop also uses the destination tip that Git reports.
+- **Tracking refs.** The gate treats commits already on the remote's tracking refs, as of the last fetch, as "not new work". A remote branch deleted or rewound since then is still trusted. The git backstop also uses the destination tip that Git reports. A remote whose push URL differs from its fetch URL is refused by the agent hook, because its tracking refs describe another server: add the push server as its own remote instead.
 - **Coverage follows the tree.** A new commit with the same tree as a reviewed one reuses that review, because the code is identical. This happens with an empty commit or a message-only amend.
 - **Unknown URLs.** A push to a URL that matches no configured remote stays blocked. Add the URL as a remote.
 - **Untested platforms and transports.** Windows has not been validated. Neither has a review submitted over MCP instead of the CLI, so record those reviews with `record --result-file`.
@@ -104,4 +104,4 @@ If open blockers must stop the push, set `block_on_action_levels` to `["action_r
 | "the review saw an uncommitted version of F" | Local edits to a pushed file were reviewed instead of the commit. Commit or stash them, then review again |
 | Hook never fires | The session started before the install. Restart it, then check `/hooks` in the agent |
 
-Hook contracts and sources for each agent: [references/agent-hook-contracts.md](references/agent-hook-contracts.md). Remove the gate with `uninstall --agent <name>` (same `--scope`). Uninstall also removes the generated git hook.
+Hook contracts and sources for each agent: [references/agent-hook-contracts.md](references/agent-hook-contracts.md). Remove the gate with `uninstall --agent <name>` (same `--scope`). Uninstall also removes the generated git hook and, once no agent uses it, the copied gate script.

@@ -1,4 +1,4 @@
-# Validation record: qodo-pre-push-gate 1.1.0
+# Validation record: qodo-pre-push-gate 1.2.0
 
 Date: 2026-12-18. Host: macOS 26.7.3 (Apple silicon).
 
@@ -14,7 +14,7 @@ Date: 2026-12-18. Host: macOS 26.7.3 (Apple silicon).
 
 ### 1. Unit and integration tests
 
-There are 42 tests, run with `python3 -m unittest discover -s tests`. All pass on Python 3.9.6 (macOS system) and 3.13. They use real temporary git repositories, a bare remote and real `git push` through the installed pre-push hook, plus a stub `qodo` binary for `record <operation-id>`. They cover:
+There are 49 tests, run with `python3 -m unittest discover -s tests`. All pass on Python 3.9.6 (macOS system) and 3.13. They use real temporary git repositories, a bare remote and real `git push` through the installed pre-push hook, plus a stub `qodo` binary for `record <operation-id>`. They cover:
 
 - **Push detection:** pipes, redirects, `cd`, `-C`, `--git-dir`, `sh -c`, env prefixes, `if`/`while`, quoted text.
 - **Agent output contracts:** Claude Code, Codex and Antigravity.
@@ -95,6 +95,22 @@ Open after round 3. None of these is dismissed in Qodo, because a dismissal need
 - **informational:** a tag on a commit that the remote holds only through other tags may need a review, plus a test-pattern note.
 
 Changes made after the v1.1 live runs came from Qodo rounds 2 and 3 and the `2>&1` fix. They are covered by unit tests and by the resumed live Claude Code run. Live Codex and Antigravity runs were not repeated after those parser refinements.
+
+## PR review fixes (1.2.0)
+
+Qodo's PR review of 1.1.0 raised 8 findings. Seven were fixed, each with a test that fails on 1.1.0 and passes on 1.2.0:
+
+- A remote whose push URL differs from its fetch URL is refused instead of trusting the fetch server's refs.
+- `--signed` no longer swallows the remote name.
+- A bare `git push` follows `remote.<name>.push` and `push.default` (including `matching`).
+- `--mirror` covers every ref, not only branches and tags.
+- Wildcard refspecs are expanded instead of denied.
+- An open finding whose level the result did not report blocks when the policy blocks any level.
+- Uninstalling the last agent removes the copied gate script.
+
+The eighth (`git -C/path push` checking the wrong repository) does not apply: git rejects `-C/path` as an unknown option, so no push happens.
+
+The deny message now tells the agent to keep the qodo-review defaults (no `--fast` or `--deep`) instead of naming a base commit, so the backend picks the effort and incremental reviews stay incremental.
 
 ## Re-run the tests
 
