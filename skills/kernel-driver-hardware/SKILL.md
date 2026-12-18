@@ -46,7 +46,7 @@ supplies review criteria; it does not run tools.
 
 ### H2. DMA mapping or ordering error
 - **Check:** Every `dma_map_*` must have a matching unmap on all paths, descriptor writes must be ordered before the doorbell with `dma_wmb()` (and reads after ownership checks with `dma_rmb()`), and DMA buffers must not live on the stack or be misaligned.
-- **How to find:** Pair each changed `dma_map_single`/`dma_map_page`/`dma_map_sg` with its unmap on success and error paths, and check `dma_mapping_error()`. Between the last descriptor write and the doorbell `writel`, look for `dma_wmb()` (or a `writel` that orders, not `writel_relaxed`). Check buffers passed to DMA are heap-allocated and suitably aligned.
+- **How to find:** Pair each changed `dma_map_single`/`dma_map_page`/`dma_map_sg` with its unmap on success and error paths. For `dma_map_single`/`dma_map_page` check `dma_mapping_error()`; for `dma_map_sg` check that a returned segment count of 0 is treated as failure and that the returned count, not the original `nents`, is used to program the device (unmap still takes the original `nents`). Between the last descriptor write and the doorbell `writel`, look for `dma_wmb()` (or a `writel` that orders, not `writel_relaxed`). Check buffers passed to DMA are heap-allocated and suitably aligned.
 - **Consequence:** device reads stale descriptors, IOMMU faults, or memory corruption → action required.
 
 ### H3. Endianness conversion missing or doubled
@@ -55,7 +55,7 @@ supplies review criteria; it does not run tools.
 - **Consequence:** works on little-endian, fails on big-endian hosts → action required for a driver built for big-endian platforms; recommended otherwise.
 
 ### H4. IRQ handler races setup or teardown
-- **Check:** An IRQ must not be enabled before the data its handler uses is ready, and teardown must call `synchronize_irq()`/`free_irq()` or disable the source before freeing or resetting that data.
+- **Check:** An IRQ must not be enabled before the data its handler uses is ready, and teardown must call `free_irq()`, or disable the source and then `synchronize_irq()`, before freeing or resetting that data; disabling the source alone does not wait for a handler that is already running.
 - **How to find:** In probe, compare the position of `request_irq`/`devm_request_irq` with the initialization of every field the handler reads. In remove, stop and suspend, check the IRQ is freed or synchronized before those fields are freed or reset. With `devm_request_irq`, remember the IRQ is freed after remove returns.
 - **Consequence:** handler runs on uninitialized or freed state → action required.
 

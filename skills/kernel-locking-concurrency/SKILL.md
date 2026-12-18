@@ -91,7 +91,7 @@ does not run tools.
 - READ_ONCE absence when the data is protected by a lock currently held.
 - Races that existing memory barriers or lock coverage already close; read `references/locking.md` before asserting a barrier is missing.
 - Theoretical races with no constructible interleaving.
-- Serialization provided by the lifecycle: probe/remove, open/release and module init/exit that the core already serializes.
+- Races between paths the core already serializes (probe/remove, module init/exit), when you can name the serializing mechanism; open/release and file operations are not serialized against each other or against remove, so they still need a cited lock.
 - Pre-existing low/medium issues the patch did not introduce.
 - Style and checkpatch remarks; anything that needs lockdep, a build or a test run to confirm.
 
