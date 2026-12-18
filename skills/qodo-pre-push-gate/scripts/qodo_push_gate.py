@@ -8,7 +8,7 @@ git `pre-push` backstop.
 
 Subcommands
   hook --agent {claude,codex,antigravity}   PreToolUse hook entry point (stdin JSON)
-  record (<operation-id> | --result-file F) store a receipt for a completed review
+  record (<operation-id> | --result-file F) store a receipt for a completed review (CLI or MCP)
   status                                    show whether HEAD may be pushed
   git-pre-push <remote> <url>               git pre-push hook entry point
   install / uninstall                       wire or remove the hooks
@@ -32,7 +32,7 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 GATE_NAME = "qodo-push-gate"
 RECEIPT_DIR = "qodo-push-gate"  # under `git rev-parse --git-common-dir`
 CONFIG_FILE = Path(".qodo") / "push-gate.json"
@@ -247,7 +247,24 @@ def verify_superset(root: str, reviewed_tree: str, base: str, head: str) -> None
                 "Commit or stash local edits to pushed files, review again, then record")
 
 
+def unwrap_result(data: Any) -> Any:
+    """Accept the MCP get-managed-agent-result artifact as well as `qodo review status --json`.
+    The artifact wraps the review as a JSON string: {"output": "{\"result\": {...}, \"status\": ...}"}."""
+    if isinstance(data, dict) and isinstance(data.get("output"), str) and "findings" not in data:
+        state = data.get("terminal_state")
+        try:
+            inner = json.loads(data["output"])
+        except ValueError:
+            raise GateError("MCP result artifact has an unparseable output field")
+        status = inner.get("status") if isinstance(inner, dict) else None
+        if state not in (None, "completed") or status not in (None, "completed"):
+            raise GateError(f"MCP review did not complete (terminal_state={state}, status={status})")
+        data = inner.get("result", inner) if isinstance(inner, dict) else inner
+    return data
+
+
 def validate_result(data: Dict[str, Any], root: str, cfg: Dict[str, Any]) -> Dict[str, Any]:
+    data = unwrap_result(data)
     if not isinstance(data, dict) or not isinstance(data.get("findings"), list) or data.get("error"):
         raise GateError("not a completed Qodo review result (expected a findings list and no error)")
     run = (data.get("meta") or {}).get("run") or {}
@@ -312,8 +329,12 @@ def cmd_record(args: argparse.Namespace) -> int:
     else:
         out = out_dir / f"{receipt['snapshot']['tree_sha']}.json"
     out.write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
-    allowed, message = evaluate(root, git(["rev-parse", "HEAD"], root), default_remote(root))
     print(f"Recorded Qodo review receipt: {out}")
+    try:
+        allowed, message = evaluate(root, git(["rev-parse", "HEAD"], root), default_remote(root))
+    except GateError as exc:  # the receipt is valid; only the advisory check against the default remote failed
+        print(f"{len(receipt['open_findings'])} open finding(s); could not check HEAD against the default remote: {exc}")
+        return 0
     print(f"{len(receipt['open_findings'])} open finding(s); push {'allowed' if allowed else 'still blocked'}: {message}")
     return 0 if allowed else 3
 
@@ -321,7 +342,10 @@ def cmd_record(args: argparse.Namespace) -> int:
 def cmd_status(_: argparse.Namespace) -> int:
     root = repo_root(os.getcwd())
     sha = git(["rev-parse", "HEAD"], root)
-    allowed, message = evaluate(root, sha, default_remote(root))
+    try:
+        allowed, message = evaluate(root, sha, default_remote(root))
+    except GateError as exc:
+        allowed, message = False, str(exc)
     print(f"{'ALLOW' if allowed else 'BLOCK'}: {message}")
     return 0 if allowed else 1
 

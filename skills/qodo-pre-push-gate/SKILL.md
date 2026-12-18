@@ -4,7 +4,7 @@ description: Use when a team wants Qodo local review to run automatically before
 license: Apache-2.0
 metadata:
   variant: workflow
-  version: "1.2.0"
+  version: "1.3.0"
   requires: "Qodo CLI 2.x with `qodo review`, the qodo-review skill, git, python3 (3.8+)"
 ---
 
@@ -49,7 +49,7 @@ python3 <skill-dir>/scripts/qodo_push_gate.py install --agent claude            
 | Agent | Config written (project / user) | Extra step |
 |---|---|---|
 | Claude Code | `.claude/settings.json` / `~/.claude/settings.json` | Restart the session |
-| Codex | `.codex/hooks.json` / `$CODEX_HOME/hooks.json` | Open `/hooks` and **trust** the hook. Untrusted hooks are skipped. The project must be trusted too |
+| Codex | `.codex/hooks.json` / `$CODEX_HOME/hooks.json` | Start Codex in the repo. Trust the folder, then at **Hooks need review** choose **Review hooks**, select **Qodo pre-push gate**, press `t`. Untrusted hooks are skipped silently, including in `codex exec`; later anytime via `/hooks` |
 | Antigravity | `.agents/hooks.json` / `~/.gemini/config/hooks.json` | Restart. The command uses an absolute path, so install on each machine instead of committing it |
 
 For project scope with Claude Code or Codex, commit `.qodo/push-gate/` and the agent config so the whole team gets the gate.
@@ -70,7 +70,7 @@ Calling the hook by hand proves the script works. It does not prove the agent lo
 
 ## What "covered" means
 
-- **Real results only.** `record <operation-id>` reads the result through `qodo review status`. For a synchronous review, use `record --result-file F`. It rejects reviews that are still running, failed, incomplete or of another commit. Receipts are stored in `.git/qodo-push-gate/receipts/` and are never committed.
+- **Real results only.** `record <operation-id>` reads the result through `qodo review status`. This also works for a review started over MCP (`start-pre-pr-review`): pass its `operation_id`. For a synchronous review, or an MCP-only machine without the Qodo CLI, save the review JSON or the assembled `get-managed-agent-result` artifact and run `record --result-file F`. It rejects reviews that are still running, failed, incomplete or of another commit. Receipts are stored in `.git/qodo-push-gate/receipts/` and are never committed.
 - **Exact tree.** A receipt covers a commit when the reviewed tree equals the commit's tree.
 - **HEAD plus unrelated local files.** A review of HEAD that also picked up unrelated uncommitted or untracked files is accepted only after a check. The gate rebuilds the working snapshot and confirms the review saw the committed version of every pushed file. If a pushed file had local edits, the receipt is rejected.
 - **Every pushed commit was reviewed.** The review base must already be on the destination remote, so every commit being sent falls inside the reviewed range. This is checked for a commit made after the review, a push of another branch, a tag on an unpushed commit, and a new branch sent to a different remote.
@@ -91,14 +91,14 @@ If open blockers must stop the push, set `block_on_action_levels` to `["action_r
 - **Tracking refs.** The gate treats commits already on the remote's tracking refs, as of the last fetch, as "not new work". A remote branch deleted or rewound since then is still trusted. The git backstop also uses the destination tip that Git reports. A remote whose push URL differs from its fetch URL is refused by the agent hook, because its tracking refs describe another server: add the push server as its own remote instead.
 - **Coverage follows the tree.** A new commit with the same tree as a reviewed one reuses that review, because the code is identical. This happens with an empty commit or a message-only amend.
 - **Unknown URLs.** A push to a URL that matches no configured remote stays blocked. Add the URL as a remote.
-- **Untested platforms and transports.** Windows has not been validated. Neither has a review submitted over MCP instead of the CLI, so record those reviews with `record --result-file`.
+- **Untested platform.** Windows has not been validated.
 
 ## Common mistakes
 
 | Symptom | Cause / fix |
 |---|---|
 | `record ... && git push` is still blocked | The hook checks the whole command before any part runs. Run `record`, then push in a separate command |
-| Codex pushes without being blocked | The hook is not trusted yet. Open `/hooks`, trust it, and make sure the project is trusted |
+| Codex pushes without being blocked by the hook | The hook is not trusted yet (Codex skips it without a warning in `codex exec`). Open `/hooks`, select **Qodo pre-push gate**, press `t`. Until then only the git backstop stops the push |
 | `record` says the review covered a different commit | The review ran before a later commit. Review again after committing, then record |
 | "review started at X, which origin does not have" | The base was a local commit, or tracking refs are stale. Run `git fetch`, then review from the merge base with the target branch |
 | "the review saw an uncommitted version of F" | Local edits to a pushed file were reviewed instead of the commit. Commit or stash them, then review again |

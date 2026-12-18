@@ -1,4 +1,4 @@
-# Validation record: qodo-pre-push-gate 1.2.0
+# Validation record: qodo-pre-push-gate 1.3.0
 
 Date: 2026-12-18. Host: macOS 26.7.3 (Apple silicon).
 
@@ -14,7 +14,7 @@ Date: 2026-12-18. Host: macOS 26.7.3 (Apple silicon).
 
 ### 1. Unit and integration tests
 
-There are 49 tests, run with `python3 -m unittest discover -s tests`. All pass on Python 3.9.6 (macOS system) and 3.13. They use real temporary git repositories, a bare remote and real `git push` through the installed pre-push hook, plus a stub `qodo` binary for `record <operation-id>`. They cover:
+There are 51 tests, run with `python3 -m unittest discover -s tests`. All pass on Python 3.9.6 (macOS system) and 3.13. They use real temporary git repositories, a bare remote and real `git push` through the installed pre-push hook, plus a stub `qodo` binary for `record <operation-id>`. They cover:
 
 - **Push detection:** pipes, redirects, `cd`, `-C`, `--git-dir`, `sh -c`, env prefixes, `if`/`while`, quoted text.
 - **Agent output contracts:** Claude Code, Codex and Antigravity.
@@ -111,6 +111,41 @@ Qodo's PR review of 1.1.0 raised 8 findings. Seven were fixed, each with a test 
 The eighth (`git -C/path push` checking the wrong repository) does not apply: git rejects `-C/path` as an unknown option, so no push happens.
 
 The deny message now tells the agent to keep the qodo-review defaults (no `--fast` or `--deep`) instead of naming a base commit, so the backend picks the effort and incremental reviews stay incremental.
+
+## Codex trust path and MCP reviews (1.3.0)
+
+Run on 2026-12-18 with Codex CLI 0.178.0 and Qodo CLI 2.14.0. Pushes went to a local remote whose fetch and push URLs match.
+
+**Codex, hook not trusted (`codex exec` without `--dangerously-bypass-hook-trust`).** Codex skipped the hook without any warning. The push reached Git, and the git backstop blocked it. The agent then:
+
+1. Ran `qodo review` with no effort flag.
+2. Fixed the bug in a new commit.
+3. Re-reviewed.
+4. Recorded the review.
+5. Pushed.
+
+**Codex, hook trusted the customer way.**
+
+1. Start `codex` in the repo.
+2. Trust the folder.
+3. At the startup prompt **Hooks need review**, choose **Review hooks**.
+4. Select **Qodo pre-push gate · new** and press `t`.
+
+Codex saved the trust for that hook only. A following `codex exec` run, without the bypass flag, was denied by the hook twice: once before the review, and again after a fix commit. Each time the agent reviewed, recorded and then pushed. Hook denials do not appear in `codex exec --json` output. They appear in the session rollout under `~/.codex/sessions/` as "Command blocked by PreToolUse hook".
+
+**Review submitted over MCP.** The review was submitted with `start-pre-pr-review` from the qodo-tools MCP server.
+
+- `record <operation-id>` works: the CLI's `qodo review status` reads MCP-started operations.
+- `record --result-file` now accepts the `get-managed-agent-result` artifact. That artifact wraps the review as a JSON string under `output` → `result`. The test file used an envelope built from the same review's `qodo review status` output, not the raw artifact bytes saved from the MCP call.
+- With the receipt, the agent hook allowed the push and the git backstop let the real push through.
+
+**Fixed in 1.3.0** (each has a test that fails on 1.2.0):
+
+- `record` no longer exits 1 when the default remote's push URL differs from its fetch URL. The receipt was already written; only the advisory check after it failed. Codex hit this live.
+- `status` reports BLOCK instead of crashing in the same case.
+- `record --result-file` accepts the MCP artifact envelope, and rejects envelopes for reviews that did not complete.
+
+**Environmental.** On this test machine, the local credential wrapper around the Qodo CLI failed twice when two `qodo` processes ran at once. It is not part of the gate. Codex stopped without pushing each time.
 
 ## Re-run the tests
 

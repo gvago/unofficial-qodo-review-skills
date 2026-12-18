@@ -372,6 +372,26 @@ class GateBehaviour(unittest.TestCase):
         receipt = json.loads(next((self.r.work / ".git" / "qodo-push-gate" / "receipts").glob("*.json")).read_text())
         self.assertEqual(receipt["operation_id"], "op-1")
 
+    def test_record_accepts_mcp_result_artifact(self):
+        # get-managed-agent-result returns the review as a JSON string inside an envelope
+        inner = json.dumps({"result": self.r.result(), "status": "completed"})
+        envelope = {"agent_id": "a2a:pre-pr-review", "output": inner, "terminal_state": "completed"}
+        ok = self.r.record(envelope)
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        failed = {"agent_id": "a2a:pre-pr-review", "output": json.dumps({"result": self.r.result(), "status": "failed"}),
+                  "terminal_state": "failed"}
+        self.assertNotEqual(self.r.record(failed).returncode, 0)
+
+    def test_record_and_status_survive_split_url_default_remote(self):
+        sh(["git", "remote", "set-url", "--push", "origin", str(self.r.tmp / "elsewhere.git")], self.r.work)
+        rec = self.r.record(self.r.result())
+        self.assertEqual(rec.returncode, 0, rec.stderr)
+        self.assertTrue(any((self.r.work / ".git" / "qodo-push-gate" / "receipts").glob("*.json")))
+        self.assertIn("pushes to a different URL", rec.stdout)
+        st = self.r.run(["status"])
+        self.assertEqual(st.returncode, 1)
+        self.assertIn("BLOCK", st.stdout)
+
 
 class GitBackstop(unittest.TestCase):
     def setUp(self):

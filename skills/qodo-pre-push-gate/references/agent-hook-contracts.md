@@ -12,7 +12,7 @@ Checked on 2026-12-18 against each vendor's current docs and installed builds: C
 ## Codex — <https://developers.openai.com/codex/hooks>
 
 - Config: `hooks.json` at `/etc/codex/`, `$CODEX_HOME/`, or a trusted project's `.codex/`. The same hooks can be declared inline under `[hooks]` in `config.toml`, or as managed hooks in `requirements.toml` (`allow_managed_hooks_only`). Hooks are on by default (`[features] hooks`).
-- Non-managed hooks must be **reviewed and trusted** in `/hooks` before they run. Trust is tied to the hook's hash, so changing the hook needs a new review. `--dangerously-bypass-hook-trust` skips this for a single run (testing only).
+- Non-managed hooks must be **reviewed and trusted** in `/hooks` before they run. On startup, Codex prompts **Hooks need review** when new or changed hooks exist, and the gate is listed as **Qodo pre-push gate** (its `statusMessage`). Untrusted hooks are skipped silently in `codex exec`. Hook-denied commands are missing from `codex exec --json` output, so read the session rollout in `~/.codex/sessions/` for evidence. Trust is tied to the hook's hash, so changing the hook needs a new review. `--dangerously-bypass-hook-trust` skips this for a single run (testing only).
 - Matcher `^Bash$`. It covers shell and unified exec (`exec_command`). stdin carries `tool_name: "Bash"`, `tool_input.command` and `cwd`.
 - Deny: the same `hookSpecificOutput.permissionDecision: "deny"` shape as Claude Code. The legacy `{"decision":"block"}` and exit 2 + stderr also deny. `ask`, `continue` and `stopReason` are unsupported for PreToolUse and fail open.
 - Codex docs call tool hooks "a useful guardrail, not a complete enforcement boundary."
