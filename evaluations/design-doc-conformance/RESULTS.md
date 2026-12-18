@@ -61,9 +61,9 @@ clean-twin PR per arm.
 Observations: with the ADR committed next to the code, the general reviewer
 already enforced it for DD1–DD5. The only item it missed, the out-of-scope
 refund handler, was found by both skill versions in some runs, more often by
-1.0.0. All arms also reported real problems present in both twins (no atomic
-reservation of the idempotency key, the refund handler not calling the
-gateway). The A/B ran on commit `198b688`.
+1.0.0. All arms also reported a real problem present in both twins (no atomic
+reservation of the idempotency key), and, on the planted change only, that the
+refund handler never calls the gateway. The A/B ran on commit `198b688`.
 
 ## Smoke reviews (2.0.0 only, one planted-change PR each)
 

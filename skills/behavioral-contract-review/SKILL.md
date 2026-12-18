@@ -77,7 +77,7 @@ uncertainty, not proof of a bug.
 ### BCC1. Preserve shared-helper semantics (BC-C1 in 1.x)
 - **Check:** Replacement or reimplementation of existing parsing, normalization, validation or request logic must preserve the established contract used by sibling callers.
 - **How to find:** For each new parse/normalize/validate/request block, search the repository for the existing helper that does the same job and read it, even when unchanged. Identify a concrete input for which the changed path diverges incorrectly, including missing validation. Anchor on the changed code; cite the helper's file and line.
-- **Consequence:** the changed path accepts, rejects or transforms a concrete input differently from every other caller → action required for a serious reachable correctness defect, otherwise recommended.
+- **Consequence:** the changed path accepts, rejects or transforms a concrete input differently from the established helper's contract (even if another caller already shares the same divergence) → action required for a serious reachable correctness defect, otherwise recommended.
 - **Fix:** call the existing helper, or match its behavior for the divergent input.
 
 ### BCC2. Respect the actual API contract (BC-C2 in 1.x)
