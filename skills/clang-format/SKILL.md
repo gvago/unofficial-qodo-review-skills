@@ -114,10 +114,10 @@ must be preserved in findings.
 - **Fix:** add or remove the single space.
 
 ### CF-009: `SortIncludes: Never`
-- **Check:** A diff must not reorder existing `#include` lines that it does not otherwise change, and unsorted includes must not be reported as a defect.
-- **How to find:** In changed include blocks, compare removed and added `#include` lines: the same set of includes in a new order, with no other change, is a finding. Include order is significant in this configuration.
-- **Consequence:** reordering can change which definitions a header sees and adds unrelated churn → recommended.
-- **Fix:** restore the original order; add new includes where they are needed.
+- **Check:** Include order must not be reported as a formatting defect: with `SortIncludes: Never` clang-format leaves `#include` order to the author, so neither unsorted nor deliberately reordered includes violate the configuration.
+- **How to find:** In changed include blocks, check only the formatting of each `#include` line (one directive per line, a single space after `#include`). Do not compare the order with the previous order or with sorted order.
+- **Consequence:** a malformed `#include` line differs from formatter output → informational. Order changes produce no finding from this check.
+- **Fix:** reformat the directive; leave the order as the author chose it.
 
 ### CF-010: `UseTab: ForContinuationAndIndentation`
 - **Check:** Leading indentation and continuation indentation must use tabs; spaces in leading whitespace are allowed only as alignment padding after the tabs.

@@ -174,7 +174,7 @@ Three sub-checks; report each under its own ID. Source criteria for the group:
 
 ### A11Y-9: Label in name (SC 2.5.3)
 - **Check:** For a control with visible text, the accessible name (`aria-label`/`aria-labelledby`) must contain that visible text, ideally at the start.
-- **How to find:** For each changed `aria-label` or `aria-labelledby` on a button, link or input, read the control's visible text. If the visible text comes from a component or translation key, open it (including unchanged files) and compare. Anchor on the changed `aria-label` line and cite where the visible label is defined.
+- **How to find:** For each button, link or input whose `aria-label`/`aria-labelledby` or whose visible text changed in the diff, read both the accessible name and the visible text. If the visible text comes from a component or translation key, open it (including unchanged files) and compare. Anchor on whichever of the two changed (the `aria-label` or the visible text) and cite where the other is defined.
 - **Consequence:** voice-control users say the visible word and nothing happens → action required.
 - **Fix:** make the accessible name start with the visible text, or drop the redundant `aria-label`.
 - Objective: For controls with a visible text label, the accessible name contains that visible text.
@@ -238,8 +238,8 @@ Three sub-checks; report each under its own ID. Source criteria for the group:
 ## Coverage summary
 
 End every review with the rule x file grid: for each changed UI file, which of
-the fifteen checks were evaluated and which were skipped and why, then the
-violation count. "15 rules evaluated" without naming the files it covered is
+the nineteen checks (A11Y-1 to A11Y-15, with A11Y-3 and A11Y-5 counted as their sub-checks 3a-3c and 5a-5c) were evaluated and which were skipped and why, then the
+violation count. "19 checks evaluated" without naming the files it covered is
 not a coverage summary.
 
 ## What NOT to flag
