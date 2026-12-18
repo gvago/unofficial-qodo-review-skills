@@ -37,4 +37,4 @@ informational = 0
 
 [ignore]
 # Evaluation fixtures contain planted defects on purpose; reviewing them only re-reports the answer key.
-glob = ["evaluations/*/fixtures/**"]
+glob = ["evaluations/*/fixtures/**", "evaluations/linux-kernel-review/exercise/**"]
