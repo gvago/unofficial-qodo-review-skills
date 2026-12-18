@@ -14,7 +14,7 @@ Date: 2026-12-18. Host: macOS 26.7.3 (Apple silicon).
 
 ### 1. Unit and integration tests
 
-There are 51 tests, run with `python3 -m unittest discover -s tests`. All pass on Python 3.9.6 (macOS system) and 3.13. They use real temporary git repositories, a bare remote and real `git push` through the installed pre-push hook, plus a stub `qodo` binary for `record <operation-id>`. They cover:
+There are 53 tests, run with `python3 -m unittest discover -s tests`. All pass on Python 3.9.6 (macOS system) and 3.13. They use real temporary git repositories, a bare remote and real `git push` through the installed pre-push hook, plus a stub `qodo` binary for `record <operation-id>`. They cover:
 
 - **Push detection:** pipes, redirects, `cd`, `-C`, `--git-dir`, `sh -c`, env prefixes, `if`/`while`, quoted text.
 - **Agent output contracts:** Claude Code, Codex and Antigravity.
@@ -136,14 +136,17 @@ Codex saved the trust for that hook only. A following `codex exec` run, without 
 **Review submitted over MCP.** The review was submitted with `start-pre-pr-review` from the qodo-tools MCP server.
 
 - `record <operation-id>` works: the CLI's `qodo review status` reads MCP-started operations.
-- `record --result-file` now accepts the `get-managed-agent-result` artifact. That artifact wraps the review as a JSON string under `output` → `result`. The test file used an envelope built from the same review's `qodo review status` output, not the raw artifact bytes saved from the MCP call.
+- `record --result-file` now accepts the raw `get-managed-agent-result` page, fetched straight from the MCP server and saved as returned. Its sha256 matched the chunk text. It also accepts the assembled artifact, which wraps the review as a JSON string under `output` → `result`. Both recorded the same receipt.
 - With the receipt, the agent hook allowed the push and the git backstop let the real push through.
 
 **Fixed in 1.3.0** (each has a test that fails on 1.2.0):
 
 - `record` no longer exits 1 when the default remote's push URL differs from its fetch URL. The receipt was already written; only the advisory check after it failed. Codex hit this live.
 - `status` reports BLOCK instead of crashing in the same case.
-- `record --result-file` accepts the MCP artifact envelope, and rejects envelopes for reviews that did not complete.
+- `record --result-file` accepts a single-chunk MCP result page (the sha256 is verified) and the assembled artifact. It rejects multi-chunk pages, telling the user to join the chunks first, and rejects envelopes that do not say the review completed.
+- `record` stays non-zero when the check after the receipt fails for any reason other than a split push/fetch URL.
+
+The local Qodo review of the first 1.3.0 commit raised these last three points. All were fixed before pushing.
 
 **Environmental.** On this test machine, the local credential wrapper around the Qodo CLI failed twice when two `qodo` processes ran at once. It is not part of the gate. Codex stopped without pushing each time.
 

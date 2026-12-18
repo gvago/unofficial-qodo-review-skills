@@ -1,5 +1,7 @@
 """Tests for qodo_push_gate.py. Run: python3 -m unittest discover -s tests -v"""
+import hashlib
 import json
+import types
 import os
 import shutil
 import subprocess
@@ -381,6 +383,35 @@ class GateBehaviour(unittest.TestCase):
         failed = {"agent_id": "a2a:pre-pr-review", "output": json.dumps({"result": self.r.result(), "status": "failed"}),
                   "terminal_state": "failed"}
         self.assertNotEqual(self.r.record(failed).returncode, 0)
+        no_status = {"agent_id": "a2a:pre-pr-review", "output": json.dumps({"result": self.r.result()})}
+        self.assertIn("did not complete", self.r.record(no_status).stderr)
+
+    def test_record_accepts_single_mcp_result_page(self):
+        envelope = json.dumps({"agent_id": "a2a:pre-pr-review", "terminal_state": "completed",
+                               "output": json.dumps({"result": self.r.result(), "status": "completed"})})
+        page = {"operation_id": "op-1", "status": "completed", "terminal": True, "chunk": envelope,
+                "encoding": "json-ascii", "offset_bytes": 0, "total_chunks": 1, "next_cursor": None,
+                "total_bytes": len(envelope), "sha256": hashlib.sha256(envelope.encode()).hexdigest()}
+        self.assertEqual(self.r.record(page).returncode, 0)
+        partial = dict(page, total_chunks=2, next_cursor="c2")
+        self.assertIn("concatenate", self.r.record(partial).stderr)
+        corrupt = dict(page, sha256="0" * 64)
+        self.assertIn("sha256", self.r.record(corrupt).stderr)
+
+    def test_record_fails_when_post_check_fails_for_other_reasons(self):
+        f = self.r.tmp / "result.json"
+        f.write_text(json.dumps(self.r.result()))
+        old_cwd, old_eval = os.getcwd(), gate.evaluate
+        def boom(*a, **k):
+            raise gate.GateError("git exploded")
+        try:
+            os.chdir(self.r.work)
+            gate.evaluate = boom
+            with self.assertRaises(gate.GateError):
+                gate.cmd_record(types.SimpleNamespace(result_file=str(f), operation_id=None))
+        finally:
+            gate.evaluate = old_eval
+            os.chdir(old_cwd)
 
     def test_record_and_status_survive_split_url_default_remote(self):
         sh(["git", "remote", "set-url", "--push", "origin", str(self.r.tmp / "elsewhere.git")], self.r.work)
