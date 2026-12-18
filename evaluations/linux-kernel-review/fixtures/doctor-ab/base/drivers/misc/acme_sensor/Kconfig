@@ -1,0 +1,5 @@
+config ACME_SENSOR
+	tristate "ACME I2C environmental sensor"
+	depends on I2C
+	help
+	  Driver for the ACME I2C environmental sensor.
