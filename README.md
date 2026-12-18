@@ -82,13 +82,19 @@ Nine skills that work together. The orchestrator routes a kernel diff through th
 
 Sashiko's stages 8 and 11 (dedup, LKML report rendering) are pipeline mechanics that the
 Qodo platform performs natively, so only their reasoning rules were kept. Kernel severity
-maps to the Qodo contract as Critical/High → `action_required`, Medium →
-`remediation_recommended`, Low → `informational`.
+maps to review severity as Critical/High → action required, Medium → recommended,
+Low → informational.
+
+The suite is steering-ready (2.0.0): each skill has a description that gates on the kind of
+kernel diff and states its review question, ID'd checks (`I1`, `F2`, `L4`, `C1`, `S2`, `H2`,
+`G2`, `D3`, ...) with **Check** / **How to find** / **Consequence** lines, changed-line
+anchoring for evidence in unchanged files (callers holding locks, teardown paths), and its
+own "What NOT to flag" list. Treat the checks as a starting point to tune against your tree.
 
 For the full kernel suite, copy **all nine** `linux-kernel-review`/`kernel-*` folders, the
 orchestrator and discipline gate assume the lenses are present. Eval fixtures (a buggy vs
-fixed demo driver with expected findings) live in
-[`skills/linux-kernel-review/evals/`](skills/linux-kernel-review/evals/).
+fixed demo driver with expected findings) live outside the skill folders, in
+[`evaluations/linux-kernel-review/`](evaluations/linux-kernel-review/).
 
 ## Workflow skills (agent chores, not review lenses)
 

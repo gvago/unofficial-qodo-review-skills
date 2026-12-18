@@ -1,23 +1,39 @@
 ---
 name: kernel-subsystem-guides
-description: "Use when a Linux kernel PR diff matches a known subsystem (mm, block, net, btrfs, io_uring, KVM, DRM, USB, scheduler, and 60+ more), router into per-subsystem invariant guides from Chris Mason's masoncl/review-prompts knowledge base; load every guide whose trigger row matches before analysis. Part of the linux-kernel-review suite."
+description: "Use when a PR diff changes Linux kernel code in a subsystem with its own invariants (mm, block, net and netlink, VFS, btrfs, io_uring, BPF, KVM, DRM, USB, PCI, TTY, scheduler, workqueue, RCU, cleanup.h guards, Rust and about 60 more), matched by path, function prefix or symbol in the trigger table. Answers: does the changed code break an invariant or API contract that its subsystem guide states? Flags violations of the matched guide's rules (for example a page-table, folio, netlink-attribute, sysfs or PM-runtime contract), and call_rcu, kfree_rcu or synchronize_rcu called before the object is removed from every RCU-visible structure, including removal code in unchanged files. Skip for diffs that match no trigger row and for documentation-only changes. Part of the linux-kernel-review suite."
 license: MIT
 metadata:
   author: Sashiko contributors / Chris Mason
   adapted_by: gvago
   source: https://github.com/masoncl/review-prompts (MIT) via https://github.com/sashiko-dev/sashiko
   variant: review
-  version: 1.0.0
+  version: 2.0.0
 ---
 
 # kernel-subsystem-guides
 
-Per-subsystem invariants, API contracts, and bug patterns (Sashiko's
-shared-context knowledge base). This skill is a router: match the diff
-against the trigger table and load EVERY matching guide from
-references/subsystem/ before analysis. A change can match multiple rows , 
-code in arch/arm64/kvm/hyp/ matches ARM64, KVM, ARM64 KVM, and ARM64 Hyp,
-and all four apply.
+A review lens for one question about changed kernel code: **does it break an
+invariant or API contract of the subsystem it lives in?** It routes the diff
+to per-subsystem invariant guides under `references/subsystem/` and applies
+them. It supplies review criteria; it does not run tools.
+
+## How to apply
+
+1. Match the diff against the trigger table below and open EVERY matching
+   guide from `references/subsystem/` before analysis. A change can match
+   multiple rows: code in `arch/arm64/kvm/hyp/` matches ARM64, KVM, ARM64 KVM
+   and ARM64 Hyp, and all four apply.
+2. Run every check below (G1–G3) against the changed code. Quote the check's
+   **Check** line, and the guide rule it applies, as the guidance behind each
+   finding, and give the check ID and guide file name.
+3. Read beyond the hunk when a guide rule needs it: callers, lock owners,
+   removal and teardown paths, including unchanged files.
+4. Report only on changed lines. When the evidence is in an unchanged file,
+   anchor on the changed line that depends on it and cite the unchanged file
+   and line.
+5. A guide rule is evidence only when the guide actually states it; do not
+   attribute rules to a guide that it does not contain. You cannot build,
+   boot or run tests.
 
 ## Trigger table
 
@@ -90,16 +106,31 @@ Triggers are path fragments, function-call prefixes, and symbol regexes.
 | ARM64 KVM (EL1/Host) | arch/arm64/kvm/ | kvm-arm64.md |
 | ARM64 Hyp (EL2) | arch/arm64/kvm/hyp/, __hyp_, pkvm/ | hyp-arm64.md |
 
-## Mandatory check
+## Checks
 
-When the diff contains call_rcu(), synchronize_rcu(), or kfree_rcu():
-IMMEDIATELY load references/subsystem/rcu.md and verify whether removal
-from data structures happens BEFORE or AFTER the call_rcu().
+### G1. Matching subsystem guide violated
+- **Check:** Changed code in a subsystem listed in the trigger table must follow every invariant and API contract stated in each matching guide.
+- **How to find:** For each changed file and each kernel API the changed lines call, find the matching rows (path fragment, function prefix, symbol). Open each listed guide under `references/subsystem/` and walk its rules against the changed lines; quote the rule you apply.
+- **Consequence:** as stated by the guide rule: memory corruption, deadlock, UAPI break or crash → action required; leak, wrong statistics or recoverable misbehaviour → recommended; documentation and naming → informational.
 
-## Optional
+### G2. RCU removal ordered after call_rcu
+- **Check:** When the diff contains `call_rcu()`, `synchronize_rcu()` or `kfree_rcu()`, the object must be removed from every RCU-visible data structure BEFORE the call.
+- **How to find:** IMMEDIATELY open `references/subsystem/rcu.md`. For each such call, find every list, hash table, xarray or pointer that publishes the object (`list_add_rcu`, `hlist_add_*_rcu`, `rcu_assign_pointer`, `xa_store`) and check the matching removal (`list_del_rcu`, `RCU_INIT_POINTER(..., NULL)`, `xa_erase`) runs before it, including removal code in unchanged files.
+- **Consequence:** readers find the object after its grace period and use freed memory → action required.
 
-- subjective-review.md, subjective general assessment, only when
-  explicitly requested.
+### G3. Subjective review only on request
+- **Check:** The subjective general assessment in `references/subsystem/subjective-review.md` must be applied only when the review request explicitly asks for it.
+- **How to find:** Look for an explicit request in the PR description or review instruction; otherwise do not open that file.
+- **Consequence:** unrequested subjective remarks add noise → informational.
+
+## What NOT to flag
+
+- Rules from guides whose trigger rows the diff does not match.
+- Rules the guide does not actually state; check the guide text before citing it.
+- Subjective or style assessments, unless explicitly requested (G3).
+- Balanced cleanup-attribute code (`__free`, `guard()`, `scoped_guard`) that `cleanup.md` describes as correct.
+- Pre-existing low/medium issues the patch did not introduce, and concerns you cannot prove against the code.
+- Anything that needs a build, boot or test run to confirm.
 
 ## Sourcing
 
