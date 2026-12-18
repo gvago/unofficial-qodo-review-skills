@@ -42,7 +42,7 @@ catalog is a template; replace it with your own patterns.
 
 ### TSP1. Every scenario matches an approved pattern
 - **Check:** Every added or modified test scenario must match one pattern in the catalog (TP-01..TP-06); a scenario that matches no pattern is reported as `NO-MATCH`.
-- **How to find:** For each scenario from step 2, compare it with each pattern's "Recognize by" criteria and with the "Not a pattern" list. A scenario on the "Not a pattern" list is always NO-MATCH. Anchor the NO-MATCH finding on the scenario's changed definition line; name the closest pattern and what is missing.
+- **How to find:** For each scenario from step 2, compare it with each pattern's "Recognize by" criteria and with the "Not a pattern" list. A scenario on the "Not a pattern" list is always NO-MATCH. Anchor the NO-MATCH finding on a changed line of that scenario: its definition line if it changed, otherwise the first changed line inside it (for example the line that adds a sleep or removes an assertion, or the changed parametrized row). Name the closest pattern and what is missing.
 - **Consequence:** the scenario does not meet the team's accepted test patterns and will not be accepted as written → recommended.
 - **Fix:** add what the closest pattern requires (for example `match=` on `pytest.raises`, an interaction assertion on the double), or rewrite the scenario.
 
