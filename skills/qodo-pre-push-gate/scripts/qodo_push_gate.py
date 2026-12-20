@@ -8,7 +8,7 @@ git `pre-push` backstop.
 
 Subcommands
   hook --agent {claude,codex,antigravity}   PreToolUse hook entry point (stdin JSON)
-  record (<operation-id> | --result-file F) store a receipt for a completed review
+  record (<operation-id> | --result-file F) store a receipt for a completed review (CLI or MCP)
   status                                    show whether HEAD may be pushed
   git-pre-push <remote> <url>               git pre-push hook entry point
   install / uninstall                       wire or remove the hooks
@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as _dt
+import hashlib
 import json
 import os
 import re
@@ -32,7 +33,7 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 GATE_NAME = "qodo-push-gate"
 RECEIPT_DIR = "qodo-push-gate"  # under `git rev-parse --git-common-dir`
 CONFIG_FILE = Path(".qodo") / "push-gate.json"
@@ -247,7 +248,36 @@ def verify_superset(root: str, reviewed_tree: str, base: str, head: str) -> None
                 "Commit or stash local edits to pushed files, review again, then record")
 
 
+def unwrap_result(data: Any) -> Any:
+    """Accept MCP results as well as `qodo review status --json`:
+    - a single `get-managed-agent-result` page (`chunk` plus `sha256`, no further cursor), or
+    - the assembled artifact: {"output": "{\"result\": {...}, \"status\": \"completed\"}", ...}."""
+    if isinstance(data, dict) and isinstance(data.get("chunk"), str) and "findings" not in data:
+        if data.get("next_cursor") is not None or data.get("total_chunks", 1) != 1:
+            raise GateError("this MCP result has more than one chunk: concatenate every page's chunk in order, "
+                            "check the sha256, save the joined text, then record --result-file")
+        digest = data.get("sha256")
+        if not digest or hashlib.sha256(data["chunk"].encode("utf-8")).hexdigest() != digest:
+            raise GateError("MCP result chunk is missing its sha256 or does not match it; save the page as returned")
+        try:
+            data = json.loads(data["chunk"])
+        except ValueError:
+            raise GateError("MCP result chunk is not JSON")
+    if isinstance(data, dict) and isinstance(data.get("output"), str) and "findings" not in data:
+        state = data.get("terminal_state")
+        try:
+            inner = json.loads(data["output"])
+        except ValueError:
+            raise GateError("MCP result artifact has an unparseable output field")
+        status = inner.get("status") if isinstance(inner, dict) else None
+        if status != "completed" or state not in (None, "completed"):
+            raise GateError(f"MCP review did not complete (terminal_state={state}, status={status})")
+        data = inner.get("result")
+    return data
+
+
 def validate_result(data: Dict[str, Any], root: str, cfg: Dict[str, Any]) -> Dict[str, Any]:
+    data = unwrap_result(data)
     if not isinstance(data, dict) or not isinstance(data.get("findings"), list) or data.get("error"):
         raise GateError("not a completed Qodo review result (expected a findings list and no error)")
     run = (data.get("meta") or {}).get("run") or {}
@@ -312,8 +342,12 @@ def cmd_record(args: argparse.Namespace) -> int:
     else:
         out = out_dir / f"{receipt['snapshot']['tree_sha']}.json"
     out.write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
-    allowed, message = evaluate(root, git(["rev-parse", "HEAD"], root), default_remote(root))
     print(f"Recorded Qodo review receipt: {out}")
+    try:
+        allowed, message = evaluate(root, git(["rev-parse", "HEAD"], root), default_remote(root))
+    except SplitRemoteError as exc:  # the receipt is valid; the default remote just cannot be judged
+        print(f"{len(receipt['open_findings'])} open finding(s); could not check HEAD against the default remote: {exc}")
+        return 0
     print(f"{len(receipt['open_findings'])} open finding(s); push {'allowed' if allowed else 'still blocked'}: {message}")
     return 0 if allowed else 3
 
@@ -321,7 +355,10 @@ def cmd_record(args: argparse.Namespace) -> int:
 def cmd_status(_: argparse.Namespace) -> int:
     root = repo_root(os.getcwd())
     sha = git(["rev-parse", "HEAD"], root)
-    allowed, message = evaluate(root, sha, default_remote(root))
+    try:
+        allowed, message = evaluate(root, sha, default_remote(root))
+    except GateError as exc:
+        allowed, message = False, str(exc)
     print(f"{'ALLOW' if allowed else 'BLOCK'}: {message}")
     return 0 if allowed else 1
 
@@ -425,13 +462,17 @@ def push_needs_gate(args: List[str]) -> bool:
     return True
 
 
+class SplitRemoteError(GateError):
+    """The remote pushes to a different URL than it fetches from."""
+
+
 def require_same_push_and_fetch_url(root: str, remote: str) -> None:
     """Tracking refs describe the fetch server. If the remote pushes somewhere else, they say
     nothing about what the push server has, so refuse rather than trust them."""
     fetch = set(git(["remote", "get-url", "--all", remote], root, check=False).split())
     push = set(git(["remote", "get-url", "--push", "--all", remote], root, check=False).split())
     if fetch and push and fetch != push:
-        raise GateError(
+        raise SplitRemoteError(
             f"remote {remote!r} pushes to a different URL than it fetches from, so the gate cannot tell "
             "which commits the push server already has. Add the push server as its own remote, "
             "`git fetch` it, and push to that remote")
