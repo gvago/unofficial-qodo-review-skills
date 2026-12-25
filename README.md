@@ -106,7 +106,6 @@ These run in your coding agent (Claude Code, Codex, Antigravity, Qodo Command) a
 | [`guideline-distiller`](skills/guideline-distiller/SKILL.md) | Turns a prose style guide or team-conventions doc into atomic, enforceable review rules (one detectable violation per rule), flags conflicting/identical/overlapping rules, and quarantines aspirational prose for human review. |
 | [`toml-portal-migration-audit`](skills/toml-portal-migration-audit/SKILL.md) | Audits a repo's `.pr_agent.toml` against a portal-managed settings map and proposes a removal-only diff so the portal becomes the single source of truth. Unknown keys are marked for deploy-team confirmation, never guessed. |
 | [`qodo-credit-usage-insights`](skills/qodo-credit-usage-insights/SKILL.md) | Answers "where do our Qodo credits go and what should we change?": exports the workspace's usage through the portal billing API (billing owner's API key), then ranks per-repository recommendations (tune Deep effort selection, cut re-review loops via push hygiene and workflow settings, Fast mode or automatic review off), each with an estimated monthly saving and the change to make, plus credit runway and outlier PRs. Read-only, Python stdlib only. Self-tests: `python3 skills/qodo-credit-usage-insights/scripts/analyze_usage.py --selftest` and `python3 skills/qodo-credit-usage-insights/scripts/fetch_usage.py --selftest`. |
-| [`qodo-calibrate-rules`](skills/qodo-calibrate-rules/SKILL.md) | Calibrates the severity of every active Qodo rule in a workspace as one reviewable, reversible batch: exports the rules through the Qodo CLI, proposes a severity per rule from an editable rubric (13 taxonomy tags plus a keyword guard that blocks silent demotion of security/data rules), hands the admin a checklist or browser page to approve, skip, or override each row, applies only the approved rows, re-reads the workspace to verify, and can revert the whole run from its receipt. Fixes the common noise source of imported rules defaulting to `error`. Requires the Qodo CLI (logged in, workspace admin) and Node 20+, no npm install. Self-tests: `node --test 'skills/qodo-calibrate-rules/scripts/test/*.test.mjs'`. Authored by Jonathan Klick (Qodo), MIT, vendored at 0.8.0. |
 | [`qodo-recommend-reviewer`](skills/qodo-recommend-reviewer/SKILL.md) | Requests a PR reviewer from Qodo's merged-PR history: whoever authored the most past PRs touching the same files (excluding the PR author and bots). Runs by hand with `--dry-run`, or as a GitHub Actions job that ships disabled until a client adds a Qodo API key. See its Setup section. Unofficial demo. |
 | [`qodo-pre-push-gate`](skills/qodo-pre-push-gate/SKILL.md) | Makes Claude Code, Codex or Google Antigravity run the Qodo `qodo-review` skill before pushing. It installs a `PreToolUse` hook that denies the agent's `git push` until a completed Qodo local review covers the commits being pushed, plus a git `pre-push` backstop that checks the exact refs. The denial tells the agent to review, assess the findings, record the review and retry. Merges into existing agent settings, fails closed, offers optional policy to block on open `action_required` findings, and uninstalls cleanly. A workflow guardrail, not a security boundary. Requires the Qodo CLI, the `qodo-review` skill and Python 3.8+ (stdlib only). Live-validated on all three agents: [`evaluations/qodo-pre-push-gate/`](evaluations/qodo-pre-push-gate/VALIDATION.md). Tests: `python3 -m unittest discover -s evaluations/qodo-pre-push-gate/tests`. |
 
@@ -121,6 +120,20 @@ The Qodo skills agent discovers it on the next review.
 git clone https://github.com/gvago/unofficial-qodo-review-skills /tmp/uqrs
 cp -R /tmp/uqrs/skills/terraform-review skills/terraform-review
 ```
+
+## Recover a saved calibration run
+
+If you used the retired `qodo-calibrate-rules` workflow, keep the entire
+`${QODO_HOME:-$HOME/.qodo}/calibrate/` directory, including each run folder and receipt.
+To resume, verify, or roll back a run, restore the
+[complete skill from the last revision that included it](https://github.com/gvago/unofficial-qodo-review-skills/tree/fb73a6519fd78836169666ef56ed771d217bab18/skills/qodo-calibrate-rules)
+outside your active skills directory. Follow its `SKILL.md` with the original run folder
+and confirm the workspace before proceeding.
+
+Saved shell scripts embed the original tool paths. Before resuming writes or rolling
+back, use the restored `scripts/apply.mjs` to regenerate `apply.sh` with `--generate`
+or `revert.sh` with `--generate --revert`. Review the proposed changes before running
+the new script. Verification alone uses `scripts/verify.mjs`.
 
 ## Attribution
 
@@ -144,14 +157,6 @@ discipline references are reproduced from
 **Chris Mason** (MIT, see [THIRD_PARTY_LICENSE-masoncl-review-prompts](THIRD_PARTY_LICENSE-masoncl-review-prompts)).
 Sashiko's Rust infrastructure (lore/NNTP ingestion, worktrees, webhooks, UI) was deliberately
 not converted, the Qodo platform provides ingestion, consolidation, and rendering.
-
-`qodo-calibrate-rules` is vendored from
-[**qodo-calibrate-rules**](https://github.com/qodo-se/qodo-calibrate-rules) by
-**Jonathan Klick** (MIT, see [skills/qodo-calibrate-rules/LICENSE](skills/qodo-calibrate-rules/LICENSE)),
-upstream `main` at 305215e plus the fixes proposed upstream in
-[qodo-se/qodo-calibrate-rules#5](https://github.com/qodo-se/qodo-calibrate-rules/pull/5) (test)
-and [#6](https://github.com/qodo-se/qodo-calibrate-rules/pull/6) (workspace binding, pre-write drift
-check, URL allowlist, classifier prompt hardening, cmd.exe quoting, malformed-export refusal).
 
 ## License
 
