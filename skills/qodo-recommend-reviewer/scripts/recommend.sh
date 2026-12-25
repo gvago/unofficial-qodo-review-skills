@@ -4,6 +4,10 @@
 # Usage: recommend.sh <owner/repo> <pr-number> [--dry-run]
 # Needs: gh + jq, qodo CLI with QODO_API_KEY and QODO_BASE_URL.
 set -euo pipefail
+if [ "$#" -ne 2 ] && ! { [ "$#" -eq 3 ] && [ "$3" = --dry-run ]; }; then
+  echo "Usage: recommend.sh owner/repo PR [--dry-run]. Use expertise.py for suggestions." >&2
+  exit 2
+fi
 repo=$1 pr=$2 err=$(mktemp)
 trap 'rm -f "$err"' EXIT
 

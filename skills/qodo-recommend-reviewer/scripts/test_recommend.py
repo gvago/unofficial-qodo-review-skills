@@ -28,6 +28,14 @@ class RecommendTest(unittest.TestCase):
                 capture_output=True, text=True,
             )
 
+    def test_expertise_flags_cannot_trigger_a_request(self):
+        result = subprocess.run(
+            ["bash", str(SCRIPT), "owner/repo", "1", "--outside-files"],
+            env={"PATH": "/usr/bin:/bin"}, capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("expertise.py", result.stderr)
+
     def test_valid_payload_with_surrounding_output(self):
         for indent in (None, 2):
             with self.subTest(indent=indent):
