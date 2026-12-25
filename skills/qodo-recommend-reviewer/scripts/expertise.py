@@ -8,7 +8,7 @@ from collections import Counter, defaultdict
 from datetime import datetime
 
 REVIEW_FIELDS = """title mergedAt author{login __typename}
-reviews(first:50){nodes{author{login __typename} state submittedAt comments{totalCount}}}"""
+reviews(first:50){pageInfo{hasNextPage} nodes{author{login __typename} state submittedAt comments{totalCount}}}"""
 TARGET = """author{login} createdAt title
 commits(first:1){nodes{commit{messageHeadline}}}
 files(first:20){nodes{path}}
@@ -24,6 +24,7 @@ def before(value, cutoff):
 
 def reviewers(pr, inline=False):
     """Count each person at most once per prior PR."""
+    seen = set()
     for review in pr["reviews"]["nodes"]:
         user = review["author"]
         if not user or user["__typename"] != "User" or (
@@ -34,23 +35,32 @@ def reviewers(pr, inline=False):
             continue
         state = review["state"]
         commented = review["comments"]["totalCount"] > 0
-        if state in {"APPROVED", "CHANGES_REQUESTED", "COMMENTED"} and (
-            commented or (not inline and state != "COMMENTED")
-        ):
+        if state not in {"APPROVED", "CHANGES_REQUESTED", "COMMENTED"} or (inline and not commented):
+            continue
+        key = user["login"].casefold()
+        if key not in seen:
+            seen.add(key)
             yield user["login"]
+
+
+def normalize(word):
+    if word == "fixes":
+        return "fix"
+    if word.endswith("s") and not word.endswith(("us", "ss", "is")):
+        return word[:-1]
+    return word
 
 
 def topics(title):
     # A retrieval score alone can promote e.g. an unrelated revert.
-    generic = set("""
+    generic = """
         the and for from with that this into when before after only use adding add
         fix feat chore refactor test tests update support prevent allow handle keep
         change changes remove ensure make new avoid implement improve more issue
         review reviews agent agentic qodo pull request bug revert merge
-    """.split())
+    """.split()
     words = re.findall(r"[a-z][a-z0-9]{2,}", title.casefold())
-    return {w[:-1] if w.endswith("s") and not w.endswith(("us", "ss", "is")) else w
-            for w in words if w not in generic}
+    return set(map(normalize, words)) - set(map(normalize, generic))
 
 
 def shortlist(excluded, files, similar, recent, related=(), *, query, outside_files=False):
@@ -87,7 +97,7 @@ def shortlist(excluded, files, similar, recent, related=(), *, query, outside_fi
         author = pr["author"]
         if author and author["__typename"] == "User":
             record(author["login"], "similar", number, f"Authored a related PR ({topic}): " + pr["title"], weight)
-        for user in set(reviewers(pr, inline=True)):
+        for user in reviewers(pr, inline=True):
             record(user, "discussion", number, f"Left inline feedback ({topic}): " + pr["title"], weight)
     for number, users in recent.items():
         for user in set(users):
@@ -96,8 +106,11 @@ def shortlist(excluded, files, similar, recent, related=(), *, query, outside_fi
     # Reciprocal ranks prevent high-volume review activity from swamping file evidence.
     ranks = {}
     for signal, counts in scores.items():
-        ordered = sorted(counts, key=lambda k: (counts[k], k), reverse=True)
-        ranks[signal] = {k: 1 / i for i, k in enumerate(ordered, 1)}
+        # Competition ranks: two leaders tie for first, the next score is third.
+        weights = {}
+        for i, score in enumerate(sorted(counts.values(), reverse=True), 1):
+            weights.setdefault(score, 1 / i)
+        ranks[signal] = {k: weights[score] for k, score in counts.items()}
 
     def strength(k, signals):
         return sum(ranks.get(s, {}).get(k, 0) for s in signals)
@@ -133,14 +146,23 @@ def shortlist(excluded, files, similar, recent, related=(), *, query, outside_fi
 
 def execute(*args):
     proc = subprocess.run(args, capture_output=True, text=True, timeout=90)
-    # The CLI may emit a version notice before the JSON object.
     output = proc.stdout.strip()
-    start = output.find("{")
-    if start < 0:
+    if args[0] == "qodo":
+        # Accept notice/trace lines around one complete, possibly pretty-printed
+        # object. Never recover a nested object from a malformed envelope.
+        start = output.find("{")
+        end = output.rfind("}") + 1
+        if start < 0 or end <= start:
+            raise ValueError("Qodo returned no JSON object")
+        prefix, suffix = output[:start], output[end:]
+        if (prefix and not prefix.endswith("\n")) or (suffix and not suffix.startswith("\n")):
+            raise ValueError("Unexpected text on the Qodo payload line")
+        if re.search(r"(?m)^\s*(?:[{}\]]|\[(?![A-Za-z]+\]))", prefix + "\n" + suffix):
+            raise ValueError("Ambiguous Qodo output")
+        output = output[start:end]
+    data = json.loads(output)
+    if not isinstance(data, dict):
         raise ValueError(f"{args[0]} returned no JSON object")
-    data, end = json.JSONDecoder().raw_decode(output, start)
-    if output[end:].strip():
-        raise ValueError(f"Unexpected trailing output from {args[0]}")
     code = (data.get("error") or {}).get("code") or data.get("code")
     if args[0] == "qodo" and code == "MT-NOT-FOUND" and not data.get("qar_operation_result_truncated"):
         return {"pull_requests": []}
@@ -153,7 +175,7 @@ def execute(*args):
 def github(repo, fields):
     owner, name = repo.split("/")
     query = f'{{repository(owner:"{owner}",name:"{name}"){{{fields}}}}}'
-    return execute("gh", "api", "graphql", "-f", "query=" + query)["data"]["repository"]
+    return execute("gh", "api", "graphql", "--hostname", "github.com", "-f", "query=" + query)["data"]["repository"]
 
 
 def history(repo, operation, cutoff, *options):
@@ -189,9 +211,10 @@ def collect(repo, number, related, outside_files=False, exclude=()):
 
     cutoff = target["createdAt"]
     commits = target["commits"]["nodes"]
-    query = commits[0]["commit"]["messageHeadline"] if commits else target["title"]
+    headline = commits[0]["commit"]["messageHeadline"][:240] if commits else ""
+    query = headline if topics(headline) else target["title"][:240]
     ids = dict.fromkeys(n for _, n in history(
-        repo, "similar", cutoff, "--query=" + query[:240], "--similarity-top-k", "12"))
+        repo, "similar", cutoff, "--query=" + query, "--similarity-top-k", "12")) if topics(query) else {}
     details = github(repo, " ".join(
         f"p{n}:pullRequest(number:{n}){{{REVIEW_FIELDS}}}" for n in ids)) if ids else {}
     similar = [(n, details[f"p{n}"]) for n in ids if details[f"p{n}"]
@@ -206,13 +229,19 @@ def collect(repo, number, related, outside_files=False, exclude=()):
     files = authors(paths)
     related_files = authors(dependencies)
     recent = {}
+    sampled = dict(similar)
     if similar or files or related_files:
         pool = github(repo, """pullRequests(first:60, states:MERGED,
             orderBy:{field:CREATED_AT,direction:DESC}){nodes{number """ + REVIEW_FIELDS + "}}")
         prior = [p for p in pool["pullRequests"]["nodes"] if p["author"]
                  and p["author"]["__typename"] == "User" and before(p["mergedAt"], cutoff)]
         for pr in sorted(prior, key=lambda p: p["mergedAt"], reverse=True)[:30]:
+            sampled[pr["number"]] = pr
             recent[pr["number"]] = list(reviewers(pr))
+    capped = [f"#{n}" for n, pr in sampled.items() if pr["reviews"]["pageInfo"]["hasNextPage"]]
+    if capped:
+        print("Only the first 50 historical reviews were sampled for " + ", ".join(capped),
+              file=sys.stderr)
     return shortlist(excluded, files, similar, recent, related_files, query=query,
                      outside_files=outside_files)
 

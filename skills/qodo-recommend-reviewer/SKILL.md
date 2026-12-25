@@ -35,9 +35,9 @@ Example output for a hypothetical timeout change
 
 ### How the shortlist works
 
-- Collect Qodo authors from the first 20 changed files and up to 20 recent PRs per path. For similar PRs, search the first commit headline (fall back to the title), take up to 12 results and require a shared topic word. Include authors and people who left inline feedback. Only merged history predating PR creation qualifies.
-- Count recent GitHub reviewers on up to 30 prior human-authored merges sampled from the 60 most recently created merged PRs. Review frequency can boost an evidenced candidate but cannot qualify one alone.
-- Sum reciprocal ranks for file authors, dependency authors, similar authors, inline reviewers and recent reviewers. Keep the strongest specialist in the first two slots of a maximum of three. Use `--outside-files` to favor one specialist absent from the sampled file authors. This may displace a stronger local match.
+- Collect Qodo authors from the first 20 changed files and up to 20 recent PRs per path. For similar PRs, search the first commit headline (fall back to the title when the headline has no usable topic), take up to 12 results and require a shared topic word. Include authors and people who left inline feedback. Only merged history predating PR creation qualifies.
+- Count recent GitHub reviewers on up to 30 prior human-authored merges sampled from the 60 most recently created merged PRs. Submitted reviews, including text-only comments, count once per reviewer per PR. Only inline comments qualify for discussion evidence. Historical reviews are capped at 50 per PR, with a warning on stderr when more exist. Review frequency can boost an evidenced candidate but cannot qualify one alone.
+- Sum reciprocal ranks for file authors, dependency authors, similar authors, inline reviewers and recent reviewers. Equal evidence receives equal weight within a signal. Keep the strongest specialist in the first two slots of a maximum of three. Use `--outside-files` to favor one specialist absent from the sampled file authors. This may displace a stronger local match.
 - These bounded lookups favor recent work. Running on an old PR today can miss older evidence. The cutoff filters returned history, not the search index itself. Current participants and final diffs can differ from those at opening. The shortlist is not a measure of review quality.
 
 Run the offline checks from the skill directory with `python3 -B -m unittest discover -s scripts`.

@@ -1,3 +1,4 @@
+import io
 import json
 import subprocess
 import unittest
@@ -14,7 +15,7 @@ def user(name):
 
 
 def prior(name, title="Adjust request timeouts"):
-    return {"title": title, "mergedAt": EARLY, "author": user(name), "reviews": {"nodes": []}}
+    return {"title": title, "mergedAt": EARLY, "author": user(name), "reviews": {"nodes": [], "pageInfo": {"hasNextPage": False}}}
 
 
 def review(name, comments=1):
@@ -54,7 +55,7 @@ class ExpertiseTest(unittest.TestCase):
             return {"nodes": nodes, "pageInfo": {"hasNextPage": False}}
 
         target = {"title": "timeout", "author": user("author"), "createdAt": DATE,
-                  "commits": connection(), "files": connection({"path": "new.py"}),
+                  "commits": connection({"commit": {"messageHeadline": "Fix"}}), "files": connection({"path": "new.py"}),
                   "reviewRequests": connection({"requestedReviewer": user("pending")}),
                   "reviews": connection({"author": user("already")}),
                   "assignees": connection(user("assignee"))}
@@ -62,32 +63,71 @@ class ExpertiseTest(unittest.TestCase):
         def run(args, **kwargs):
             if args[0] == "gh":
                 self.assertEqual(args[:3], ("gh", "api", "graphql"))
+                self.assertEqual(args[3:5], ("--hostname", "github.com"))
                 self.assertNotIn("mutation", args[-1])
                 if "reviewRequests" in args[-1]:
                     data = {"pullRequest": target}
                 elif "p1:" in args[-1]:
                     data = {"p1": prior("expert")}
+                    data["p1"]["reviews"]["pageInfo"]["hasNextPage"] = True
                 else:
                     data = {"pullRequests": connection()}
                 data = {"data": {"repository": data}}
             else:
                 self.assertEqual(args[:3], ("qodo", "read", "pull-request"))
+                if args[3] == "similar":
+                    self.assertIn("--query=timeout", args)
                 if "--file-path=new.py" in args:
-                    return subprocess.CompletedProcess(args, 1, '{"error":{"code":"MT-NOT-FOUND"}}')
+                    return subprocess.CompletedProcess(args, 1, 'notice\n{"error":{"code":"MT-NOT-FOUND"}}\ntrace')
                 names = ["expert"] if args[3] == "similar" else [
                     "pending", "already", "assignee", "author", "future"]
                 data = {"pull_requests": [{"metadata": {
                     "merged_at": DATE if name == "future" else EARLY, "author_login": name,
                     "url": f"https://github.com/a/b/pull/{i}"}}
                     for i, name in enumerate(names, 1)]}
-            return subprocess.CompletedProcess(args, 0, "notice\n" + json.dumps(data))
+            output = json.dumps(data, indent=2)
+            if args[0] == "qodo":
+                output = "[INFO] notice\n" + output + "\ntrace abc123"
+            return subprocess.CompletedProcess(args, 0, output)
 
         with patch("subprocess.run", side_effect=run):
-            result = e.collect("a/b", 99, ["consumer.py"])
+            with patch("sys.stderr", new_callable=io.StringIO) as err:
+                result = e.collect("a/b", 99, ["consumer.py"])
+                self.assertIn("first 50 historical reviews were sampled for #1", err.getvalue())
             self.assertEqual([x["login"] for x in result], ["expert"])
             target["reviews"]["pageInfo"]["hasNextPage"] = True
             with self.assertRaises(ValueError):
                 e.collect("a/b", 99, [])
+
+    def test_unique_reviewers_and_text_only(self):
+        pr = prior("owner")
+        pr["reviews"]["nodes"] = [
+            review("alice", 0) | {"state": "COMMENTED"},
+            review("bob", 0), review("Bob"), review("bob"),
+        ]
+        self.assertEqual(list(e.reviewers(pr)), ["alice", "bob"])
+        self.assertEqual(list(e.reviewers(pr, inline=True)), ["Bob"])
+
+    def test_generic_plural_overlap(self):
+        pr = prior("dev", "Fix agents and queues")
+        pr["reviews"]["nodes"] = [review("reader")]
+        self.assertEqual(e.shortlist([], [], [(2, pr)], {}, query="Agents and timeouts"), [])
+        self.assertFalse(e.topics("Fixes tests for agents and reviews"))
+
+    def test_ties_use_evidence_before_login(self):
+        for active, other in [("aaa", "zzz"), ("zzz", "aaa")]:
+            files = [(active, 1, "a"), (other, 2, "a")]
+            result = e.shortlist([], files, [], {3: ["other1"], 4: ["other1", active]}, query="")
+            self.assertEqual(result[0]["login"], active)
+
+    def test_invalid_envelopes(self):
+        good = '{"pull_requests":[]}'
+        for value in [good + "\n" + good, "[\n" + good + "\n]", good + "garbage",
+                      '{"oops":\n' + good, good + "\n[]", good + "\n{"]:
+            with self.subTest(value=value), patch(
+                "subprocess.run", return_value=subprocess.CompletedProcess([], 0, value)
+            ), self.assertRaises(ValueError):
+                e.execute("qodo")
 
     def test_failures_are_not_empty_results(self):
         for response in ['{"error":{"code":"DENIED"}}', '{"qar_operation_result_truncated":true}',
