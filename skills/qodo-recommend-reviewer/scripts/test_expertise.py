@@ -103,6 +103,7 @@ class ExpertiseTest(unittest.TestCase):
         pr = prior("owner")
         pr["reviews"]["nodes"] = [
             review("alice", 0) | {"state": "COMMENTED"},
+            review("dismissed") | {"state": "DISMISSED"},
             review("bob", 0), review("Bob"), review("bob"),
         ]
         self.assertEqual(list(e.reviewers(pr)), ["alice", "bob"])
@@ -120,10 +121,29 @@ class ExpertiseTest(unittest.TestCase):
             result = e.shortlist([], files, [], {3: ["other1"], 4: ["other1", active]}, query="")
             self.assertEqual(result[0]["login"], active)
 
+    def test_equal_reciprocals_preserve_recent_boost(self):
+        # 1/2 + 1/12 == 1/3 + 1/4. A small recent boost should break the tie.
+        names = {2: "alice", 12: "alice", 3: "bob", 4: "bob"}
+        similar = [(i, prior(names.get(i, "owner"))) for i in range(1, 13)]
+        active = list("abcdef")
+        recent = {20: active, 21: active + ["bob"]}
+        result = e.shortlist([], [], similar, recent, query="timeout")
+        self.assertEqual([r["login"] for r in result], ["owner", "bob", "alice"])
+
+    def test_topic_variants_retain_inline_feedback(self):
+        for singular, plural in [("status", "statuses"), ("class", "classes"),
+                                 ("branch", "branches"), ("policy", "policies")]:
+            pr = prior("owner", "Fix " + singular)
+            pr["reviews"]["nodes"] = [review("reader")]
+            result = e.shortlist(["owner"], [], [(1, pr)], {}, query="Fix " + plural)
+            self.assertEqual([r["login"] for r in result], ["reader"], plural)
+
     def test_invalid_envelopes(self):
         good = '{"pull_requests":[]}'
         for value in [good + "\n" + good, "[\n" + good + "\n]", good + "garbage",
-                      '{"oops":\n' + good, good + "\n[]", good + "\n{"]:
+                      '{"oops":\n' + good, good + "\n[]", good + "\n{",
+                      good + "\n[null]", "[false]\n" + good, good + "\ntrue",
+                      '"notice"\n' + good, good + "\n42"]:
             with self.subTest(value=value), patch(
                 "subprocess.run", return_value=subprocess.CompletedProcess([], 0, value)
             ), self.assertRaises(ValueError):

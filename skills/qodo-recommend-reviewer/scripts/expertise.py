@@ -6,6 +6,7 @@ import subprocess
 import sys
 from collections import Counter, defaultdict
 from datetime import datetime
+from fractions import Fraction
 
 REVIEW_FIELDS = """title mergedAt author{login __typename}
 reviews(first:50){pageInfo{hasNextPage} nodes{author{login __typename} state submittedAt comments{totalCount}}}"""
@@ -44,8 +45,13 @@ def reviewers(pr, inline=False):
 
 
 def normalize(word):
-    if word == "fixes":
-        return "fix"
+    # Keep ambiguous endings conservative (e.g. caches, cookies, releases).
+    if word in {"statuses", "buses", "bonuses", "aliases"} or word.endswith(
+        ("sses", "xes", "shes", "tches", "nches")
+    ):
+        return word[:-2]
+    if word.endswith(("cies", "ries", "ties")):
+        return word[:-3] + "y"
     if word.endswith("s") and not word.endswith(("us", "ss", "is")):
         return word[:-1]
     return word
@@ -92,7 +98,7 @@ def shortlist(excluded, files, similar, recent, related=(), *, query, outside_fi
         if not overlap:
             continue
         seen.add(number)
-        weight = 1 / len(seen)
+        weight = Fraction(1, len(seen))
         topic = ", ".join(sorted(overlap)[:3])
         author = pr["author"]
         if author and author["__typename"] == "User":
@@ -109,7 +115,7 @@ def shortlist(excluded, files, similar, recent, related=(), *, query, outside_fi
         # Competition ranks: two leaders tie for first, the next score is third.
         weights = {}
         for i, score in enumerate(sorted(counts.values(), reverse=True), 1):
-            weights.setdefault(score, 1 / i)
+            weights.setdefault(score, Fraction(1, i))
         ranks[signal] = {k: weights[score] for k, score in counts.items()}
 
     def strength(k, signals):
@@ -157,6 +163,12 @@ def execute(*args):
         prefix, suffix = output[:start], output[end:]
         if (prefix and not prefix.endswith("\n")) or (suffix and not suffix.startswith("\n")):
             raise ValueError("Unexpected text on the Qodo payload line")
+        for line in (prefix + "\n" + suffix).splitlines():
+            try:
+                json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            raise ValueError("Multiple JSON values in Qodo output")
         if re.search(r"(?m)^\s*(?:[{}\]]|\[(?![A-Za-z]+\]))", prefix + "\n" + suffix):
             raise ValueError("Ambiguous Qodo output")
         output = output[start:end]
