@@ -50,7 +50,8 @@ def normalize(word):
         ("sses", "xes", "shes", "tches", "nches")
     ):
         return word[:-2]
-    if word.endswith(("cies", "ries", "ties")):
+    # Keep at least three letters when replacing -ies with -y (ties -> tie, tries -> try).
+    if len(word) >= 5 and word.endswith(("cies", "ries", "ties")):
         return word[:-3] + "y"
     if word.endswith("s") and not word.endswith(("us", "ss", "is")):
         return word[:-1]

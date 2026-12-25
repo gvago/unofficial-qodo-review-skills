@@ -138,6 +138,14 @@ class ExpertiseTest(unittest.TestCase):
             result = e.shortlist(["owner"], [], [(1, pr)], {}, query="Fix " + plural)
             self.assertEqual([r["login"] for r in result], ["reader"], plural)
 
+    def test_short_plural_preserves_author_and_reviewer(self):
+        for singular, plural in [("tie", "ties"), ("try", "tries"), ("retry", "retries")]:
+            pr = prior("writer", f"Fix {singular} handling")
+            pr["reviews"]["nodes"] = [review("reader")]
+            for title, query in [(pr["title"], f"Fix {plural}"), (f"Fix {plural}", pr["title"])]:
+                result = e.shortlist([], [], [(1, dict(pr, title=title))], {}, query=query)
+                self.assertEqual({r["login"] for r in result}, {"reader", "writer"}, query)
+
     def test_invalid_envelopes(self):
         good = '{"pull_requests":[]}'
         for value in [good + "\n" + good, "[\n" + good + "\n]", good + "garbage",
