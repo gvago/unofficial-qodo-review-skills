@@ -121,6 +121,20 @@ git clone https://github.com/gvago/unofficial-qodo-review-skills /tmp/uqrs
 cp -R /tmp/uqrs/skills/terraform-review skills/terraform-review
 ```
 
+## Recover a saved calibration run
+
+If you used the retired `qodo-calibrate-rules` workflow, keep the entire
+`${QODO_HOME:-$HOME/.qodo}/calibrate/` directory, including each run folder and receipt.
+To resume, verify, or roll back a run, restore the
+[complete skill from the last revision that included it](https://github.com/gvago/unofficial-qodo-review-skills/tree/fb73a6519fd78836169666ef56ed771d217bab18/skills/qodo-calibrate-rules)
+outside your active skills directory. Follow its `SKILL.md` with the original run folder
+and confirm the workspace before proceeding.
+
+Saved shell scripts embed the original tool paths. Before resuming writes or rolling
+back, use the restored `scripts/apply.mjs` to regenerate `apply.sh` with `--generate`
+or `revert.sh` with `--generate --revert`. Review the proposed changes before running
+the new script. Verification alone uses `scripts/verify.mjs`.
+
 ## Attribution
 
 `terraform-review` is a PR-review adaptation of
