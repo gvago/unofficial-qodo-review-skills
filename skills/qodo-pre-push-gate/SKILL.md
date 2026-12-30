@@ -4,7 +4,7 @@ description: Use when a team wants Qodo local review to run automatically before
 license: Apache-2.0
 metadata:
   variant: workflow
-  version: "1.3.0"
+  version: "1.3.1"
   requires: "Qodo CLI 2.x with `qodo review`, the qodo-review skill, git, python3 (3.8+)"
 ---
 
@@ -54,7 +54,9 @@ python3 <skill-dir>/scripts/qodo_push_gate.py install --agent claude            
 
 For project scope with Claude Code or Codex, commit `.qodo/push-gate/` and the agent config so the whole team gets the gate.
 
-If the gate cannot start (Python missing, script moved), the hook denies the push instead of failing open.
+If the gate cannot run (Python missing, script moved, a crash) or cannot read the hook input (for example, after an agent changes its hook format), it still denies anything that looks like a `git push` and lets every other command through. A hook that runs past its timeout is skipped by the agent, so only the git backstop checks that push.
+
+**Upgrading:** versions before 1.3.1 blocked every shell command in those cases. Re-run the same `install` command to update the copied script and the agent config, commit both for project scope, restart the agent, and trust the changed hook again in Codex.
 
 ## Verify it works (required before telling anyone it's done)
 
@@ -90,6 +92,7 @@ If open blockers must stop the push, set `block_on_action_levels` to `["action_r
 
 - **Tracking refs.** The gate treats commits already on the remote's tracking refs, as of the last fetch, as "not new work". A remote branch deleted or rewound since then is still trusted. The git backstop also uses the destination tip that Git reports. A remote whose push URL differs from its fetch URL is refused by the agent hook, because its tracking refs describe another server: add the push server as its own remote instead.
 - **Coverage follows the tree.** A new commit with the same tree as a reviewed one reuses that review, because the code is identical. This happens with an empty commit or a message-only amend.
+- **Small edits need a review too.** The gate checks commits, not how big a change is, so a typo fix is held until it is reviewed, even when your `AGENTS.md` or `CLAUDE.md` says trivial edits can skip review.
 - **Unknown URLs.** A push to a URL that matches no configured remote stays blocked. Add the URL as a remote.
 - **Untested platform.** Windows has not been validated.
 

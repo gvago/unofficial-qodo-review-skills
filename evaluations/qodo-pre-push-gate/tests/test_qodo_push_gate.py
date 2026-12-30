@@ -185,9 +185,48 @@ class GateBehaviour(unittest.TestCase):
         self.r.record(self.r.result())
         self.assertEqual(json.loads(self.hook("antigravity", agy_payload("git push", self.r.work)).stdout)["decision"], "allow")
 
-    def test_malformed_payload_fails_closed(self):
-        p = self.hook("antigravity", "{not json")
-        self.assertEqual(json.loads(p.stdout)["decision"], "deny")
+    def assert_decision(self, agent, proc, allowed):
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        if agent == "antigravity":
+            self.assertEqual(json.loads(proc.stdout)["decision"], "allow" if allowed else "deny")
+        elif allowed:
+            self.assertEqual(proc.stdout, "")
+        else:
+            self.assertEqual(json.loads(proc.stdout)["hookSpecificOutput"]["permissionDecision"], "deny")
+
+    def test_unreadable_input_blocks_only_possible_pushes(self):
+        # A host that changes its hook format must neither lose every command nor let pushes through unseen.
+        common = ("{not json %s", '["%s"]', '{"renamed": {"command": "%s"}}')
+        shell = ('{"tool_name": "Bash", "tool_input": "%s"}', '{"tool_name": "Bash", "input": {"command": "%s"}}',
+                 '{"tool_name": "Bash", "tool_input": {"cmd": "%s"}}')
+        agy = ('{"toolCall": "%s"}', '{"toolCall": {"name": "run_command", "args": {"Command": "%s"}}}')
+        for agent in ("claude", "codex", "antigravity"):
+            for shape in common + (agy if agent == "antigravity" else shell):
+                for command, allowed in (("ls", True), ("npm test", True), ("git status", True), ("git push", False),
+                                         ("git -C repo push origin main", False), ("git 'pu'sh", False)):
+                    with self.subTest(agent=agent, shape=shape, command=command):
+                        self.assert_decision(agent, self.hook(agent, shape % command), allowed)
+
+    def test_damaged_bytes_block_only_possible_pushes(self):
+        for command, allowed in (("ls", True), ("git push", False)):
+            payload = claude_payload(command, self.r.work).encode().replace(b'"command"', b'"comm\xffand"')
+            p = subprocess.run([sys.executable, str(SCRIPT), "hook", "--agent", "claude"], cwd=self.r.work,
+                               input=payload, capture_output=True)
+            p.stdout = p.stdout.decode()
+            self.assert_decision("claude", p, allowed)
+
+    def test_recognized_push_stays_blocked_on_unexpected_error(self):
+        # The raw input never spells "push", so only the parsed command shows that this is one.
+        self.r.record(self.r.result())
+        for receipt in (self.r.work / ".git/qodo-push-gate/receipts").glob("*.json"):
+            receipt.write_text("[]", encoding="utf-8")
+        p = self.hook("claude", claude_payload("git push", self.r.work).replace("push", "\\u0070ush"))
+        self.assert_decision("claude", p, False)
+        self.assertIn("could not evaluate", p.stdout)
+
+    def test_denial_says_small_edits_need_a_review_too(self):
+        # Without this, Codex followed "trivial edits need no review" instructions and gave up on the push.
+        self.assertIn("small or trivial edits", self.hook("codex", claude_payload("git push", self.r.work)).stdout)
 
     def test_push_outside_repo_denied(self):
         p = self.hook("claude", claude_payload("git push", self.r.tmp))
@@ -509,19 +548,47 @@ class Installer(unittest.TestCase):
         for rel in (".qodo", ".claude", ".codex", ".git/hooks/pre-push"):
             self.assertFalse((self.r.work / rel).exists(), rel)
 
-    def test_guarded_command_denies_when_script_missing(self):
-        self.r.run(["install", "--agent", "antigravity", "--agent", "claude"], env=self.env)
+    def installed_command(self, agent):
+        path = {"claude": ".claude/settings.json", "codex": ".codex/hooks.json", "antigravity": ".agents/hooks.json"}[agent]
+        data = json.loads((self.r.work / path).read_text())
+        groups = data["qodo-push-gate"]["PreToolUse"] if agent == "antigravity" else data["hooks"]["PreToolUse"]
+        return groups[0]["hooks"][0]["command"]
+
+    def run_installed(self, agent, shell_command, env=None):
+        payload = (agy_payload if agent == "antigravity" else claude_payload)(shell_command, self.r.work)
+        p = subprocess.run(["/bin/sh", "-c", self.installed_command(agent)], input=payload, capture_output=True, text=True,
+                           cwd=self.r.work, env=dict(os.environ, CLAUDE_PROJECT_DIR=str(self.r.work), **(env or {})))
+        self.assertEqual(p.returncode, 0, p.stderr)
+        if not p.stdout.strip():
+            return "silent"
+        out = json.loads(p.stdout)  # exactly one JSON object, or the host ignores it
+        return out["decision"] if agent == "antigravity" else out["hookSpecificOutput"]["permissionDecision"]
+
+    def test_gate_that_cannot_run_blocks_only_possible_pushes(self):
+        agents = ("claude", "codex", "antigravity")
+        self.r.run(["install", *(a for agent in agents for a in ("--agent", agent))], env=self.env)
+        self.r.commit("a.py", "print(1)\n", "unreviewed")
+        script = self.r.work / ".qodo" / "push-gate" / "qodo_push_gate.py"
+        broken_bin = self.r.tmp / "bin"
+        broken_bin.mkdir()
+        (broken_bin / "python3").write_text("#!/bin/sh\nexit 127\n")
+        (broken_bin / "python3").chmod(0o755)
+        no_python = {"PATH": f"{broken_bin}{os.pathsep}{os.environ['PATH']}"}
+
+        def check(case, env=None):
+            for agent in agents:
+                passes = "allow" if agent == "antigravity" else "silent"
+                for command, expected in (("ls", passes), ("git status", passes), ("echo 'a\\nb'", passes),
+                                          ("git push", "deny"), ("git -C . push origin feature", "deny")):
+                    with self.subTest(case=case, agent=agent, command=command):
+                        self.assertEqual(self.run_installed(agent, command, env), expected)
+
+        check("working")
+        check("no python", no_python)
+        script.write_text("print('partial output')\nraise SystemExit(1)\n")
+        check("crash after output")
         shutil.rmtree(self.r.work / ".qodo")
-        agy = json.loads((self.r.work / ".agents" / "hooks.json").read_text())["qodo-push-gate"]
-        cmd = agy["PreToolUse"][0]["hooks"][0]["command"]
-        out = subprocess.run(["sh", "-c", cmd], input=agy_payload("git push", self.r.work), capture_output=True, text=True)
-        self.assertEqual(out.returncode, 0)
-        self.assertEqual(json.loads(out.stdout.strip().splitlines()[-1])["decision"], "deny")
-        claude = json.loads((self.r.work / ".claude" / "settings.json").read_text())
-        cmd = claude["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
-        out = subprocess.run(["sh", "-c", cmd], input=claude_payload("git push", self.r.work), capture_output=True,
-                             text=True, env=dict(os.environ, CLAUDE_PROJECT_DIR=str(self.r.work)))
-        self.assertEqual(json.loads(out.stdout.strip().splitlines()[-1])["hookSpecificOutput"]["permissionDecision"], "deny")
+        check("script missing")
 
     def test_antigravity_refuses_foreign_same_name_hook(self):
         f = self.r.work / ".agents" / "hooks.json"
