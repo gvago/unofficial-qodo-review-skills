@@ -201,7 +201,7 @@ class GateBehaviour(unittest.TestCase):
         common += ('{"renamed": "%s"' + folder,)
         shell = ('{"tool_name": "Bash", "tool_input": "%s"}', '{"tool_name": null, "tool_input": {"command": "%s"}}', '{"tool_name": "Bash", "input": {"command": "%s"}}',
                  '{"tool_name": "Bash", "tool_input": {"cmd": "%s"}}')
-        agy = ('{"toolCall": "%s"}', '{"toolCall": {"name": "run_command", "args": {"Command": "%s"}}}')
+        agy = ('{"toolCall": "%s"}', '{"toolCall": {"name": null, "args": {"CommandLine": "%s"}}}', '{"toolCall": {"name": "run_command", "args": {"Command": "%s"}}}')
         for agent in ("claude", "codex", "antigravity"):
             for shape in common + (agy if agent == "antigravity" else shell):
                 for command, allowed in (("ls", True), ("npm test", True), ("git status", True), ("git push", False),
