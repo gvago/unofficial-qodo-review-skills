@@ -5,7 +5,7 @@ Checked on 2026-12-18 against each vendor's current docs and installed builds: C
 ## Claude Code — <https://code.claude.com/docs/en/hooks>
 
 - Config: `hooks.PreToolUse[]` in `~/.claude/settings.json`, `.claude/settings.json`, `.claude/settings.local.json`, managed policy settings, or a plugin's `hooks/hooks.json`. Admins can set `allowManagedHooksOnly`.
-- Matcher `Bash|PowerShell`. stdin carries `tool_name`, `tool_input.command` and `cwd`. `$CLAUDE_PROJECT_DIR` is available to the command. A hook that exits non-zero (other than 2) is a non-blocking error, so the installed command adds `|| printf <deny JSON>` to fail closed.
+- Matcher `Bash|PowerShell`. stdin carries `tool_name`, `tool_input.command` and `cwd`. `$CLAUDE_PROJECT_DIR` is available to the command. A hook that exits non-zero (other than 2) is a non-blocking error, so the installed command prints the deny JSON itself when the gate cannot run and the input looks like a `git push`; other commands continue.
 - Deny: exit 0 with `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"..."}}`. Claude sees the reason. Exit 2 with the reason on stderr is equivalent.
 - Hooks also fire for tool calls made by subagents.
 

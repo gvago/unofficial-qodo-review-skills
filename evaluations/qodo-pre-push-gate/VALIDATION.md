@@ -1,4 +1,4 @@
-# Validation record: qodo-pre-push-gate 1.3.0
+# Validation record: qodo-pre-push-gate 1.3.1
 
 Date: 2026-12-18. Host: macOS 26.7.3 (Apple silicon).
 
@@ -14,7 +14,7 @@ Date: 2026-12-18. Host: macOS 26.7.3 (Apple silicon).
 
 ### 1. Unit and integration tests
 
-There are 53 tests, run with `python3 -m unittest discover -s tests`. All pass on Python 3.9.6 (macOS system) and 3.13. They use real temporary git repositories, a bare remote and real `git push` through the installed pre-push hook, plus a stub `qodo` binary for `record <operation-id>`. They cover:
+There are 56 tests, run with `python3 -m unittest discover -s tests`. All pass on Python 3.9.6 (macOS system) and 3.13. They use real temporary git repositories, a bare remote and real `git push` through the installed pre-push hook, plus a stub `qodo` binary for `record <operation-id>`. They cover:
 
 - **Push detection:** pipes, redirects, `cd`, `-C`, `--git-dir`, `sh -c`, env prefixes, `if`/`while`, quoted text.
 - **Agent output contracts:** Claude Code, Codex and Antigravity.
@@ -149,6 +149,20 @@ Codex saved the trust for that hook only. A following `codex exec` run, without 
 The local Qodo review of the first 1.3.0 commit raised these last three points. All were fixed before pushing.
 
 **Environmental.** On this test machine, the local credential wrapper around the Qodo CLI failed twice when two `qodo` processes ran at once. It is not part of the gate. Codex stopped without pushing each time.
+
+## A gate that cannot run no longer blocks other commands (1.3.1)
+
+Run on 2026-12-31 with Claude Code 2.1.352 and Codex CLI 0.180.0. Antigravity was covered by the tests only.
+
+Before 1.3.1, a missing Python, a crash or hook input the gate could not read denied every shell command, even `ls`. A renamed input field did the opposite: a push went through without a review.
+
+**Live check.** A throwaway repo with the gate installed at project scope and its script replaced by one that always fails. In both agents `ls` ran, and `git push` was denied with "Qodo pre-push gate failed to run". Codex ran with `--dangerously-bypass-hook-trust` and the folder trusted for that run. In an untrusted folder, Codex skipped the project hook and the push went through; `--no-git-hook` was used, so there was no git backstop.
+
+**Fixed in 1.3.1** (each has a test that fails on 1.3.0):
+
+- When the gate cannot run or cannot read its input, only input that looks like a `git push` is denied.
+- Shell-tool input without a command is treated as unreadable instead of as "not a push".
+- The denial says that small edits need a review too. In a separate lab test of a similar gate, Codex gave up on typo-only pushes because its instructions said trivial edits can skip review. The new wording has not been tested live.
 
 ## Re-run the tests
 

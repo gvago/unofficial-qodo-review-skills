@@ -33,7 +33,7 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-VERSION = "1.3.0"
+VERSION = "1.3.1"
 GATE_NAME = "qodo-push-gate"
 RECEIPT_DIR = "qodo-push-gate"  # under `git rev-parse --git-common-dir`
 CONFIG_FILE = Path(".qodo") / "push-gate.json"
@@ -583,27 +583,35 @@ def push_targets(root: str, args: List[str]) -> Tuple[str, List[Tuple[str, str]]
 
 # --------------------------------------------------------------------------- agent adapters
 
-def read_payload() -> Dict[str, Any]:
-    raw = sys.stdin.read()
-    return json.loads(raw) if raw.strip() else {}
+def may_push(raw: str) -> bool:
+    """Whether hook input we could not evaluate might hold a push."""
+    text = re.sub(r"[\"'\\]", "", raw)  # the shell drops quotes, so `git 'pu'sh` is a push too
+    # `push` must start a word, so a folder such as github/push-service does not count
+    return re.search(r"[\s,]push", text.partition("git")[2]) is not None
+
+
+def require_command(command: Any) -> str:
+    if not command or not isinstance(command, str):
+        raise GateError("the hook input has no shell command; the agent may have changed its hook format")
+    return command
 
 
 def extract(agent: str, payload: Dict[str, Any]) -> Tuple[Optional[str], str]:
     """Return (shell command or None if not a shell tool, cwd) per agent contract."""
     if agent in ("claude", "codex"):
-        if payload.get("tool_name") not in ("Bash", "PowerShell", "shell", "exec_command"):
+        if (payload.get("tool_name") or "Bash") not in ("Bash", "PowerShell", "shell", "exec_command"):
             return None, payload.get("cwd") or os.getcwd()
         command = (payload.get("tool_input") or {}).get("command")
         if isinstance(command, list):
             command = " ".join(shlex.quote(c) for c in command)
-        return command, payload.get("cwd") or os.getcwd()
+        return require_command(command), payload.get("cwd") or os.getcwd()
     if agent == "antigravity":
         call = payload.get("toolCall") or {}
-        if call.get("name") != "run_command":
+        if (call.get("name") or "run_command") != "run_command":
             return None, payload.get("cwd") or os.getcwd()
         args = call.get("args") or {}
         cwd = args.get("Cwd") or payload.get("cwd") or (payload.get("workspacePaths") or [os.getcwd()])[0]
-        return args.get("CommandLine"), cwd
+        return require_command(args.get("CommandLine")), cwd
     raise GateError(f"unknown agent {agent}")
 
 
@@ -627,7 +635,7 @@ def deny_reason(message: str, root: Optional[str]) -> str:
     where = f" in {root}" if root else ""
     return (
         f"Qodo pre-push gate blocked this push{where}: {message}.\n"
-        "Required before pushing: use the qodo-review skill to review the commits being pushed, with its "
+        "Required before pushing, also for small or trivial edits: use the qodo-review skill to review the commits being pushed, with its "
         "defaults: no --fast or --deep (the backend picks the effort) and honest session context. When the review "
         "completes, assess its findings, then record it with:\n"
         f"  python3 \"{script}\" record <operation-id>\n"
@@ -640,8 +648,10 @@ def deny_reason(message: str, root: Optional[str]) -> str:
 
 def cmd_hook(args: argparse.Namespace) -> int:
     agent = args.agent
+    data = sys.stdin.buffer.read()
+    pushes: List[Dict[str, Any]] = []
     try:
-        payload = read_payload()
+        payload = json.loads(data) if data.strip() else {}
         command, cwd = extract(agent, payload)
         if not command:
             return emit(agent, True, "")
@@ -668,7 +678,9 @@ def cmd_hook(args: argparse.Namespace) -> int:
             if not allowed:
                 return emit(agent, False, deny_reason(message, root))
         return emit(agent, True, "")
-    except Exception as exc:  # fail closed only when we cannot tell; never crash open
+    except Exception as exc:  # e.g. the agent changed its hook format: block a possible push, never other commands
+        if not pushes and not may_push(data.decode("utf-8", "replace")):
+            return emit(agent, True, "")
         return emit(agent, False, f"Qodo pre-push gate could not evaluate this command ({exc}). "
                                   "Stop and tell the user; do not bypass the gate.")
 
@@ -744,17 +756,25 @@ def _python() -> str:
 
 
 def _guarded(command: str, agent: str) -> str:
-    """Wrap a hook command so a gate that cannot start still denies instead of failing open
-    (missing python, moved script). POSIX shells only; Windows is not validated."""
+    """Wrap a hook command so that a gate that cannot run (missing python, moved script, crash)
+    still denies a possible push, and never blocks other commands. The gate's output is held
+    until it succeeds, because hosts ignore a decision that follows other text.
+    POSIX shells only; Windows is not validated."""
     if os.name == "nt":
         return command
-    reason = "Qodo pre-push gate failed to start; stop and tell the user (re-run its install)."
+    reason = "Qodo pre-push gate failed to run; stop and tell the user (re-run its install)."
     if agent == "antigravity":
-        fallback = {"decision": "deny", "reason": reason}
+        deny: Dict[str, Any] = {"decision": "deny", "reason": reason}
+        allow = f"printf '%s\\n' {shlex.quote(json.dumps({'decision': 'allow'}))}"
     else:
-        fallback = {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
-                                           "permissionDecisionReason": reason}}
-    return f"{command} || printf '%s\\n' {shlex.quote(json.dumps(fallback))}"
+        deny = {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                       "permissionDecisionReason": reason}}
+        allow = ":"
+    # Same test as may_push, for when python cannot run it.
+    may_push_sh = (r"""printf '%s' "$in" | LC_ALL=C tr '\n' ' ' | LC_ALL=C tr -d "\"'\\\\" """
+                   "| LC_ALL=C grep -Eq 'git.*[[:space:],]push'")
+    return (f"in=$(cat); if out=$(printf '%s' \"$in\" | {command}); then [ -z \"$out\" ] || printf '%s\\n' \"$out\"; "
+            f"elif {may_push_sh}; then printf '%s\\n' {shlex.quote(json.dumps(deny))}; else {allow}; fi")
 
 
 def _is_ours(handler: Dict[str, Any]) -> bool:
