@@ -197,7 +197,9 @@ class GateBehaviour(unittest.TestCase):
     def test_unreadable_input_blocks_only_possible_pushes(self):
         # A host that changes its hook format must neither lose every command nor let pushes through unseen.
         common = ("{not json %s", '["%s"]', '{"renamed": {"command": "%s"}}')
-        shell = ('{"tool_name": "Bash", "tool_input": "%s"}', '{"tool_name": "Bash", "input": {"command": "%s"}}',
+        folder = ', "cwd": "/work/github/push-notifications"}'
+        common += ('{"renamed": "%s"' + folder,)
+        shell = ('{"tool_name": "Bash", "tool_input": "%s"}', '{"tool_name": null, "tool_input": {"command": "%s"}}', '{"tool_name": "Bash", "input": {"command": "%s"}}',
                  '{"tool_name": "Bash", "tool_input": {"cmd": "%s"}}')
         agy = ('{"toolCall": "%s"}', '{"toolCall": {"name": "run_command", "args": {"Command": "%s"}}}')
         for agent in ("claude", "codex", "antigravity"):
@@ -556,6 +558,7 @@ class Installer(unittest.TestCase):
 
     def run_installed(self, agent, shell_command, env=None):
         payload = (agy_payload if agent == "antigravity" else claude_payload)(shell_command, self.r.work)
+        payload = payload[:-1] + ', "transcript_path": "/work/github/push-notifications/t.json"}'
         p = subprocess.run(["/bin/sh", "-c", self.installed_command(agent)], input=payload, capture_output=True, text=True,
                            cwd=self.r.work, env=dict(os.environ, CLAUDE_PROJECT_DIR=str(self.r.work), **(env or {})))
         self.assertEqual(p.returncode, 0, p.stderr)
@@ -579,11 +582,15 @@ class Installer(unittest.TestCase):
             for agent in agents:
                 passes = "allow" if agent == "antigravity" else "silent"
                 for command, expected in (("ls", passes), ("git status", passes), ("echo 'a\\nb'", passes),
-                                          ("git push", "deny"), ("git -C . push origin feature", "deny")):
+                                          ("git push", "deny"), ("git -C . push origin feature", "deny"),
+                                          ("git 'pu'sh", "deny")):
                     with self.subTest(case=case, agent=agent, command=command):
                         self.assertEqual(self.run_installed(agent, command, env), expected)
 
         check("working")
+        self.r.record(self.r.result())  # only a gate that really ran knows about the receipt
+        for agent in agents:
+            self.assertEqual(self.run_installed(agent, "git push"), "allow" if agent == "antigravity" else "silent")
         check("no python", no_python)
         script.write_text("print('partial output')\nraise SystemExit(1)\n")
         check("crash after output")

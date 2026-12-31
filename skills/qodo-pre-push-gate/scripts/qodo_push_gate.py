@@ -586,7 +586,8 @@ def push_targets(root: str, args: List[str]) -> Tuple[str, List[Tuple[str, str]]
 def may_push(raw: str) -> bool:
     """Whether hook input we could not evaluate might hold a push."""
     text = re.sub(r"[\"'\\]", "", raw)  # the shell drops quotes, so `git 'pu'sh` is a push too
-    return "push" in text.partition("git")[2]
+    # `push` must start a word, so a folder such as github/push-service does not count
+    return re.search(r"[\s,]push", text.partition("git")[2]) is not None
 
 
 def require_command(command: Any) -> str:
@@ -598,7 +599,7 @@ def require_command(command: Any) -> str:
 def extract(agent: str, payload: Dict[str, Any]) -> Tuple[Optional[str], str]:
     """Return (shell command or None if not a shell tool, cwd) per agent contract."""
     if agent in ("claude", "codex"):
-        if payload.get("tool_name", "Bash") not in ("Bash", "PowerShell", "shell", "exec_command"):
+        if (payload.get("tool_name") or "Bash") not in ("Bash", "PowerShell", "shell", "exec_command"):
             return None, payload.get("cwd") or os.getcwd()
         command = (payload.get("tool_input") or {}).get("command")
         if isinstance(command, list):
@@ -606,7 +607,7 @@ def extract(agent: str, payload: Dict[str, Any]) -> Tuple[Optional[str], str]:
         return require_command(command), payload.get("cwd") or os.getcwd()
     if agent == "antigravity":
         call = payload.get("toolCall") or {}
-        if call.get("name", "run_command") != "run_command":
+        if (call.get("name") or "run_command") != "run_command":
             return None, payload.get("cwd") or os.getcwd()
         args = call.get("args") or {}
         cwd = args.get("Cwd") or payload.get("cwd") or (payload.get("workspacePaths") or [os.getcwd()])[0]
@@ -769,8 +770,10 @@ def _guarded(command: str, agent: str) -> str:
         deny = {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                        "permissionDecisionReason": reason}}
         allow = ":"
+    # Same test as may_push, for when python cannot run it.
+    may_push_sh = """printf '%s' "$in" | tr '\\n' ' ' | tr -d "\\"'\\\\" | grep -Eq 'git.*[[:space:],]push'"""
     return (f"in=$(cat); if out=$(printf '%s' \"$in\" | {command}); then [ -z \"$out\" ] || printf '%s\\n' \"$out\"; "
-            f"else case \"$in\" in *git*push*) printf '%s\\n' {shlex.quote(json.dumps(deny))};; *) {allow};; esac; fi")
+            f"elif {may_push_sh}; then printf '%s\\n' {shlex.quote(json.dumps(deny))}; else {allow}; fi")
 
 
 def _is_ours(handler: Dict[str, Any]) -> bool:
