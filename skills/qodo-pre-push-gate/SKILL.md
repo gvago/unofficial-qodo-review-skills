@@ -54,7 +54,7 @@ python3 <skill-dir>/scripts/qodo_push_gate.py install --agent claude            
 
 For project scope with Claude Code or Codex, commit `.qodo/push-gate/` and the agent config so the whole team gets the gate.
 
-If the gate cannot run (Python missing, script moved, a crash) or cannot read the hook input (for example, after an agent changes its hook format), it still denies anything that looks like a `git push` and lets every other command through. A hook that runs past its timeout is skipped by the agent, so only the git backstop checks that push, if it is installed on that machine.
+If the gate cannot run (Python missing, script moved, a crash) or cannot read the hook input (for example, after an agent changes its hook format), it still denies anything that looks like a `git push` and lets every other command through. On Windows there is no such fallback when Python itself is missing. A hook that runs past its timeout is skipped by the agent, so only the git backstop checks that push, if it is installed on that machine.
 
 **Upgrading:** versions before 1.3.1 blocked every shell command in those cases. Re-run the same `install` command to update the copied script and the agent config, commit both for project scope, restart the agent, and trust the changed hook again in Codex.
 

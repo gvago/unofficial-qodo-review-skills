@@ -771,7 +771,8 @@ def _guarded(command: str, agent: str) -> str:
                                        "permissionDecisionReason": reason}}
         allow = ":"
     # Same test as may_push, for when python cannot run it.
-    may_push_sh = """printf '%s' "$in" | tr '\\n' ' ' | tr -d "\\"'\\\\" | grep -Eq 'git.*[[:space:],]push'"""
+    may_push_sh = (r"""printf '%s' "$in" | LC_ALL=C tr '\n' ' ' | LC_ALL=C tr -d "\"'\\\\" """
+                   "| LC_ALL=C grep -Eq 'git.*[[:space:],]push'")
     return (f"in=$(cat); if out=$(printf '%s' \"$in\" | {command}); then [ -z \"$out\" ] || printf '%s\\n' \"$out\"; "
             f"elif {may_push_sh}; then printf '%s\\n' {shlex.quote(json.dumps(deny))}; else {allow}; fi")
 
